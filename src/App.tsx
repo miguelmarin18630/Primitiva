@@ -3062,89 +3062,64 @@ export default function App() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
                 onClick={() => void showFixedResult(buildWhatsAppMessage(), 'Comunicado de WhatsApp copiado al portapapeles.')}
-                className="bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 rounded-xl p-4 text-left transition-colors space-y-1"
+                className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 rounded-xl p-4 text-left transition-colors space-y-1"
               >
                 <div className="text-sm font-semibold text-white">1. Comunicado WhatsApp</div>
                 <div className="text-xs text-slate-400">Resumen de socios, caja, sorteos y premios, listo para pegar en el grupo.</div>
               </button>
               <button
                 onClick={() => void showFixedResult(buildFutureDrawsMessage(), 'Proyección de sorteos copiada al portapapeles.')}
-                className="bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 rounded-xl p-4 text-left transition-colors space-y-1"
+                className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 rounded-xl p-4 text-left transition-colors space-y-1"
               >
                 <div className="text-sm font-semibold text-white">2. Comunicado de futuros sorteos</div>
                 <div className="text-xs text-slate-400">Fechas previstas de jueves y sábado cubiertas con la caja actual.</div>
               </button>
               <button
-                onClick={() => void handleShowFrequentNumbers()}
-                disabled={isLoadingStats}
-                className="bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 disabled:opacity-60 rounded-xl p-4 text-left transition-colors space-y-1"
-              >
-                <div className="text-sm font-semibold text-white">3. Números que han salido más veces</div>
-                <div className="text-xs text-slate-400">
-                  {isLoadingStats
-                    ? 'Cargando sorteos oficiales...'
-                    : officialStats
-                      ? `Calculado sobre ${officialStats.totalDraws} sorteos oficiales (${formatDateShort(statsFromDate)} al ${formatDateShort(statsToDate)}).`
-                      : 'Búsqueda por rango de fechas seleccionado.'}
-                </div>
-              </button>
-              <button
                 onClick={() => openBetCalculator('hot')}
-                className="bg-gradient-to-br from-amber-500/10 via-slate-950 to-slate-950 border border-amber-500/40 hover:border-amber-400 rounded-xl p-4 text-left transition-all space-y-1 shadow-lg shadow-amber-500/5"
+                disabled={isLoadingStats}
+                className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 disabled:opacity-60 rounded-xl p-4 text-left transition-colors space-y-1"
               >
-                <div className="text-sm font-bold text-amber-300 flex items-center gap-1.5">
-                  <Trophy className="w-4 h-4 text-amber-400" />
-                  4. Calcula tu apuesta (1 a 8 apuestas)
-                </div>
-                <div className="text-xs text-slate-300">
+                <div className="text-sm font-semibold text-white">3. Calcula tu apuesta (1 a 8 apuestas)</div>
+                <div className="text-xs text-slate-400">
                   Elige cuántas apuestas vas a hacer y calcula cada línea con los 6 números que más han salido en el periodo.
                 </div>
               </button>
               <button
                 onClick={() => openBetCalculator('cold')}
                 disabled={isLoadingStats}
-                className="bg-gradient-to-br from-sky-500/10 via-slate-950 to-slate-950 border border-sky-500/35 hover:border-sky-400 disabled:opacity-60 rounded-xl p-4 text-left transition-all space-y-1"
+                className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 disabled:opacity-60 rounded-xl p-4 text-left transition-colors space-y-1"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-sm font-bold text-sky-300">5. Estrategia de Números Fríos</span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30 shrink-0">Bolas atrasadas</span>
-                </div>
-                <div className="text-xs text-slate-300">
+                <div className="text-sm font-semibold text-white">4. Estrategia de Números Fríos</div>
+                <div className="text-xs text-slate-400">
                   Calcula de 1 a 8 apuestas con los números que llevan más tiempo sin salir buscando la corrección hacia la media.
                 </div>
               </button>
               <button
                 onClick={() => openBetCalculator('balanced')}
                 disabled={isLoadingStats}
-                className="min-w-0 bg-gradient-to-br from-emerald-500/10 via-slate-950 to-slate-950 border border-emerald-500/35 hover:border-emerald-400 disabled:opacity-60 rounded-xl p-4 text-left transition-all space-y-1"
+                className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 disabled:opacity-60 rounded-xl p-4 text-left transition-colors space-y-1"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-sm font-bold text-emerald-300">6. Fórmula de Oro (3 Pares / 3 Impares)</span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 shrink-0">+65% sorteos</span>
-                </div>
-                <div className="text-xs text-slate-300">
+                <div className="text-sm font-semibold text-white">5. Fórmula de Oro (3 Pares / 3 Impares)</div>
+                <div className="text-xs text-slate-400">
                   Genera de 1 a 8 apuestas con los números más calientes respetando el equilibrio histórico 3 pares y 3 impares.
                 </div>
               </button>
               <button
                 onClick={() => openReintegrosStudy()}
                 disabled={isLoadingStats}
-                className="min-w-0 bg-gradient-to-br from-amber-500/10 via-slate-950 to-slate-950 border border-amber-500/35 hover:border-amber-400 disabled:opacity-60 rounded-xl p-4 text-left transition-all space-y-1 sm:col-span-2"
+                className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 disabled:opacity-60 rounded-xl p-4 text-left transition-colors space-y-1"
               >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-sm font-bold text-amber-300">7. Estudio de Reintegros y Rentabilidad</span>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0">Ranking 0 – 9</span>
-                </div>
-                <div className="text-xs text-slate-300">
+                <div className="text-sm font-semibold text-white">6. Estudio de Reintegros y Rentabilidad</div>
+                <div className="text-xs text-slate-400">
                   Gráfica comparativa de reintegros en el periodo elegido para maximizar las semanas en que el boleto sale gratis.
                 </div>
               </button>
               {isAdmin && (
                 <button
                   onClick={() => setShowFixedQueryModal(true)}
-                  className="min-w-0 bg-emerald-950/50 border border-emerald-700/50 hover:border-emerald-400 rounded-xl p-4 text-left transition-colors space-y-1 sm:col-span-2"
+                  className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 rounded-xl p-4 text-left transition-colors space-y-1 sm:col-span-2"
                 >
-                  <div className="text-sm font-semibold text-emerald-300">8. Añadir consulta personalizada</div>
+                  <div className="text-sm font-semibold text-white">7. Añadir consulta personalizada</div>
                   <div className="text-xs text-slate-400">Añadir otra opción fija solo por el administrador. Se guarda para todos los socios.</div>
                 </button>
               )}
