@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   ArrowDownRight, ArrowUpRight, Calendar, Camera, CheckCircle2, ChevronDown, Clock,
-  DollarSign, Download, Eye, Filter, History, Music, Pause, Play, Plus, RefreshCw, RotateCcw, Settings2, Share2, Shield,
+  DollarSign, Download, ExternalLink, Eye, Filter, History, Music, Pause, Play, Plus, RefreshCw, RotateCcw, Settings2, Share2, Shield,
   ShieldCheck, Sparkles, Trash2, Trophy, Unlock, Upload, UserPlus, Users, Volume1, Volume2, VolumeX, Wallet,
   Image as ImageIcon,
 } from 'lucide-react';
@@ -3976,15 +3976,37 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="flex flex-wrap justify-between items-center gap-2 pt-2 border-t border-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => void handleShowCalculatedBets(calcBetCount, calcBetStrategy)}
-                    className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center gap-1.5"
-                  >
-                    Copiar apuestas
-                  </button>
-                  <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void handleShowCalculatedBets(calcBetCount, calcBetStrategy)}
+                      className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center gap-1.5"
+                    >
+                      Copiar apuestas
+                    </button>
+                    <a
+                      href="https://www.loteriasyapuestas.es/es/la-primitiva"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => {
+                        const text = officialStats
+                          ? buildCalculatedBetsMessage(officialStats, calcBetCount, calcBetStrategy)
+                          : `${lines.map((l) => `Apuesta #${l.line}: ${l.numbers.map((n) => String(n).padStart(2, '0')).join(' - ')}`).join('\n')}\nReintegro sugerido: R${reintegro}`;
+                        setAiResponse(text);
+                        void copyToClipboard(
+                          text,
+                          'Apuestas copiadas',
+                          'Apuestas copiadas. Se ha abierto la web oficial de Loterías y Apuestas del Estado.',
+                        );
+                      }}
+                      className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 flex items-center gap-1.5 transition-colors"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                      <span>Copiar y abrir Loterías</span>
+                    </a>
+                  </div>
+                  <div className="flex items-center gap-2 ml-auto">
                     <button
                       type="button"
                       onClick={() => setShowCalculateBetModal(false)}
