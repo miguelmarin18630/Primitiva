@@ -6,7 +6,13 @@
 
 import { createInitialSyndicateData, type SyndicateData, type WinningCombination } from '../data/initialSyndicateData.ts';
 import { normalizeSyndicate } from './finance.ts';
-import { fetchOfficialHistoryLastYear, fetchOfficialHistoryRange, madridDateTime, refreshOfficialResults } from './results.ts';
+import {
+  fetchOfficialHistoryLastYear,
+  fetchOfficialHistoryRange,
+  hasDueDrawsWithoutOfficial,
+  madridDateTime,
+  refreshOfficialResults,
+} from './results.ts';
 
 export type Role = 'admin' | 'socio';
 
@@ -19,8 +25,10 @@ export interface StoreData {
   tokenVersion: number;
   /** Versión de los datos precargados; permite migraciones únicas sin borrar el PIN ni los permisos. */
   dataVersion?: number;
-  /** Último día (hora de Madrid) en que se intentó la recuperación automática. */
+  /** Último día (hora de Madrid) en que todos los sorteos pendientes quedaron actualizados. */
   lastResultsRefresh?: string;
+  /** Marca temporal (ms) del último intento automático de consultar resultados oficiales. */
+  lastResultsRefreshAt?: number;
 }
 
 export interface TokenPayload {
@@ -53,6 +61,7 @@ export interface ApiEnvironment {
 type AuthResult = { payload: TokenPayload; store: StoreData } | { response: ApiResponse };
 
 const TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
+const AUTO_REFRESH_COOLDOWN_MS = 5 * 60 * 1000;
 
 /**
  * 2 = datos del Excel, con José Ramón al corriente con 22 € reales.
@@ -91,6 +100,9 @@ export function hydrateStore(raw: unknown): StoreData {
     tokenVersion: typeof data.tokenVersion === 'number' && Number.isFinite(data.tokenVersion) ? data.tokenVersion : 0,
     dataVersion: typeof data.dataVersion === 'number' && Number.isFinite(data.dataVersion) ? data.dataVersion : 1,
     lastResultsRefresh: typeof data.lastResultsRefresh === 'string' ? data.lastResultsRefresh : undefined,
+    lastResultsRefreshAt: typeof data.lastResultsRefreshAt === 'number' && Number.isFinite(data.lastResultsRefreshAt)
+      ? data.lastResultsRefreshAt
+      : undefined,
   };
 }
 
@@ -170,12 +182,18 @@ export function migrateStore(store: StoreData): { store: StoreData; changed: boo
   return { store: { ...store, syndicate, dataVersion: CURRENT_DATA_VERSION }, changed: true };
 }
 
-/** Recupera las combinaciones oficiales que falten y marca el día del intento. */
+/** Recupera las combinaciones oficiales que falten y actualiza el registro del intento. */
 export async function refreshResultsInStore(store: StoreData): Promise<{ store: StoreData; updated: number; dateKey: string }> {
   const dateKey = madridDateTime().dateKey;
   const result = await refreshOfficialResults(store.syndicate);
+  const allDueResolved = !hasDueDrawsWithoutOfficial(result.syndicate);
   return {
-    store: { ...store, syndicate: result.syndicate, lastResultsRefresh: dateKey },
+    store: {
+      ...store,
+      syndicate: result.syndicate,
+      lastResultsRefreshAt: Date.now(),
+      lastResultsRefresh: allDueResolved ? dateKey : store.lastResultsRefresh,
+    },
     updated: result.updated,
     dateKey,
   };
@@ -397,7 +415,19 @@ export async function handleApiRequest(req: ApiRequest, env: ApiEnvironment): Pr
   const body = asObject(req.body);
 
   if (method === 'GET' && path === '/api/syndicate') {
-    const store = await env.readStore();
+    let store = await env.readStore();
+    if (
+      hasDueDrawsWithoutOfficial(store.syndicate) &&
+      Date.now() - (store.lastResultsRefreshAt ?? 0) >= AUTO_REFRESH_COOLDOWN_MS
+    ) {
+      try {
+        const refreshed = await refreshResultsInStore(store);
+        store = refreshed.store;
+        await env.writeStore(store);
+      } catch (error) {
+        console.error('No se pudieron comprobar resultados oficiales al cargar:', error);
+      }
+    }
     return { status: 200, body: { syndicate: store.syndicate, permissions: store.permissions } };
   }
 
@@ -502,16 +532,16 @@ export async function handleApiRequest(req: ApiRequest, env: ApiEnvironment): Pr
       store.syndicate = incoming;
     }
 
-    // Si se ha guardado algún sorteo de hoy o anterior sin combinación oficial, la consultamos al momento.
-    const todayMadrid = madridDateTime().dateKey;
-    const hasPastWithoutOfficial = store.syndicate.draws.some(
-      (draw) => !draw.officialCombination && draw.date <= todayMadrid,
-    );
-    if (hasPastWithoutOfficial) {
+    // Si se ha guardado algún sorteo ya celebrado sin combinación oficial, la consultamos al momento.
+    if (hasDueDrawsWithoutOfficial(store.syndicate)) {
       try {
         const refreshed = await refreshOfficialResults(store.syndicate);
+        store.lastResultsRefreshAt = Date.now();
         if (refreshed.updated > 0) {
           store.syndicate = refreshed.syndicate;
+          if (!hasDueDrawsWithoutOfficial(store.syndicate)) {
+            store.lastResultsRefresh = madridDateTime().dateKey;
+          }
         }
       } catch (error) {
         console.error('No se pudieron comprobar resultados oficiales al guardar:', error);

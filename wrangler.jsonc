@@ -14,10 +14,10 @@
   },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["SyndicateStore"] }],
   "build": { "command": "npm run build" },
-  // Cloudflare programa en UTC. Se lanza a las 21:00 y 22:00 UTC y el handler
-  // sólo actúa cuando en Madrid son las 23:00 (hora de verano e invierno).
+  // Cloudflare programa en UTC. Se lanza a las 21:00, 22:00 y 23:00 UTC y sólo
+  // consulta si queda algún sorteo ya celebrado pendiente de resultado oficial.
   "triggers": {
-    "crons": ["0 21 * * *", "0 22 * * *"]
+    "crons": ["0 21 * * *", "0 22 * * *", "0 23 * * *"]
   },
   "vars": { "GEMINI_MODEL": "gemini-3.8-flash" }
 }

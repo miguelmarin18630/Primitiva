@@ -14,7 +14,7 @@ import {
   type ApiEnvironment,
   type StoreData,
 } from '../src/lib/serverApi.ts';
-import { isScheduledResultsTime, madridDateTime } from '../src/lib/results.ts';
+import { hasDueDrawsWithoutOfficial, isScheduledResultsTime } from '../src/lib/results.ts';
 
 export interface Env {
   SYNDICATE: DurableObjectNamespace<SyndicateStore>;
@@ -56,15 +56,14 @@ export class SyndicateStore extends DurableObject<Env> {
   }
 }
 
-/** Se llama desde los crons de las 21:00 y 22:00 UTC; sólo actúa a las 23:00 de Madrid. */
+/** Se llama desde los crons nocturnos (21:00, 22:00 y 23:00 UTC) si queda algún sorteo ya celebrado sin resultado oficial. */
 async function runScheduledResultsRefresh(env: Env): Promise<string> {
   const now = new Date();
   if (!isScheduledResultsTime(now)) return 'Fuera de horario.';
 
-  const localDate = madridDateTime(now).dateKey;
   const stub = env.SYNDICATE.get(env.SYNDICATE.idFromName('penya'));
   const store = await stub.getStore();
-  if (store.lastResultsRefresh === localDate) return 'Ya se actualizó hoy.';
+  if (!hasDueDrawsWithoutOfficial(store.syndicate, now)) return 'Sin sorteos pendientes por comprobar.';
 
   const refreshed = await refreshResultsInStore(store);
   await stub.setStore(refreshed.store);

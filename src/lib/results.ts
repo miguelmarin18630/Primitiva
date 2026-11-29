@@ -62,16 +62,28 @@ export function parsePrimitivaResults(html: string, year: number): Map<string, W
   return results;
 }
 
-/** Descarga los años que aparecen en los boletos de la peña. */
+/** Indica si existe algún sorteo ya celebrado (fecha pasada o de hoy desde las 22:00 en Madrid) sin combinación oficial. */
+export function hasDueDrawsWithoutOfficial(syndicate: SyndicateData, now = new Date()): boolean {
+  const { dateKey, hour } = madridDateTime(now);
+  return syndicate.draws.some(
+    (draw) => !draw.officialCombination && (draw.date < dateKey || (draw.date === dateKey && hour >= 22)),
+  );
+}
+
+/** Descarga los años que tienen algún boleto pendiente de combinación oficial. */
 export async function fetchOfficialResults(syndicate: SyndicateData): Promise<Map<string, WinningCombination>> {
   const years = [...new Set(
-    syndicate.draws.map((draw) => draw.date.slice(0, 4)).filter((year) => /^\d{4}$/.test(year)),
+    syndicate.draws
+      .filter((draw) => !draw.officialCombination)
+      .map((draw) => draw.date.slice(0, 4))
+      .filter((year) => /^\d{4}$/.test(year)),
   )].sort();
 
   const merged = new Map<string, WinningCombination>();
   for (const year of years) {
     try {
-      const response = await fetch(resultsUrlForYear(Number(year)), { cache: 'no-store' });
+      const url = `${resultsUrlForYear(Number(year))}?_ts=${Date.now()}`;
+      const response = await fetch(url, { cache: 'no-store' });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const html = await response.text();
       for (const [date, combination] of parsePrimitivaResults(html, Number(year))) {
@@ -92,7 +104,13 @@ export function applyOfficialResults(
 ): { syndicate: SyndicateData; updated: number } {
   let updated = 0;
   const draws = syndicate.draws.map((draw) => {
-    if (draw.officialCombination) return draw;
+    if (draw.officialCombination) {
+      if (draw.status === 'pendiente') {
+        updated += 1;
+        return { ...draw, status: 'jugado' as const };
+      }
+      return draw;
+    }
     const official = results.get(draw.date);
     if (!official) return draw;
     updated += 1;
@@ -202,8 +220,8 @@ export function madridDateTime(now = new Date()): { dateKey: string; hour: numbe
   };
 }
 
-/** Se ejecuta a las 23:00 de Madrid; tolera unos minutos de retraso del cron. */
+/** Se ejecuta a las 22:00, 23:00 y 00:00 de Madrid; tolera unos minutos de retraso del cron. */
 export function isScheduledResultsTime(now = new Date()): boolean {
   const { hour, minute } = madridDateTime(now);
-  return hour === 23 && minute <= 5;
+  return (hour === 22 || hour === 23 || hour === 0) && minute <= 10;
 }
