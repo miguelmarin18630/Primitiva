@@ -47,7 +47,7 @@ La app se publica como un **Worker con assets estáticos** y los datos viven en 
    - **Build command:** `npm run build`
    - **Deploy command:** `npx wrangler deploy`
    - **Root directory:** dejar vacío (raíz del repo).
-4. En *Settings → Variables and Secrets* añade `GEMINI_API_KEY` como **Secret** si quieres el asistente y la lectura de boletos. `GEMINI_MODEL` ya está definido en `wrangler.jsonc` (se puede sobreescribir aquí).
+4. En *Settings → Variables and Secrets* añade `GEMINI_API_KEY` como **Secret** si quieres el asistente y la lectura de boletos. `GEMINI_MODEL` ya está definido en `wrangler.jsonc` (se puede sobreescribir aquí). Sin ese secreto la lectura de boletos responde «La clave de Gemini no está configurada» y la foto se guarda igualmente para rellenar las apuestas a mano. Para añadirlo desde el PC: `npx wrangler secret put GEMINI_API_KEY` (o pega la clave en el panel de Cloudflare y vuelve a desplegar).
 5. **Dominio propio:** `wrangler.jsonc` ya contiene `routes` con `primitiva.marinweb.org` y `custom_domain: true`. En el primer deploy Wrangler crea el registro DNS y el certificado. Si ya tenías un registro A/CNAME para `primitiva.marinweb.org`, bórralo antes para evitar el conflicto. También se puede revisar en *Worker → Settings → Domains & Routes*.
 6. Haz el primer deploy (botón *Deploy* o `git push`). `wrangler.jsonc` crea automáticamente el Durable Object (`SyndicateStore`) con la migración `v1`. La URL definitiva será **`https://primitiva.marinweb.org`** (la de `workers.dev` queda como respaldo: `https://primitiva.<tu-subdominio>.workers.dev`).
 7. **Pasar los datos actuales:** abre la app local, descarga la copia JSON (icono de descarga), abre `https://primitiva.marinweb.org`, identifícate como administrador (PIN inicial `1234`) e importa el JSON. Si no quieres arrastrar el historial, la nube arranca con los datos iniciales.
@@ -98,3 +98,10 @@ src/lib/api.ts                  cliente HTTP y gestión de sesión
 src/data/initialSyndicateData.ts datos iniciales y tipos
 tsconfig.worker.json            comprobación de tipos del Worker
 ```
+
+## Lectura de boletos con IA: problemas frecuentes
+
+- **«No se pudo leer el boleto con IA: La clave de Gemini no está configurada»**: falta el secreto. En local, copia `.env.example` a `.env` y rellena `GEMINI_API_KEY`; en Cloudflare, `npx wrangler secret put GEMINI_API_KEY` (o *Settings → Variables and Secrets*). No hace falta volver a subir la foto: se guarda igualmente y las apuestas se pueden escribir a mano.
+- **La foto se guarda pero no se rellenan las apuestas**: la app siempre conserva la imagen; basta con corregir los números en las casillas del modal.
+- **La IA pide volver a identificarse**: la lectura exige sesión válida. La app la crea sola antes de llamar a la API; si falla, cierra y vuelve a abrir la pestaña para renovar el token.
+- **Cambio de modelo**: define `GEMINI_MODEL` (por defecto `gemini-3.8-flash`). Si el nombre no existe en la API, el servidor prueba automáticamente con `gemini-2.5-flash` y `gemini-2.0-flash`.

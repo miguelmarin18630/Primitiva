@@ -22,7 +22,7 @@ import {
   type WinningCombination,
 } from './data/initialSyndicateData';
 import {
-  apiFetch, authenticateAdmin, authenticateSocio, changeAdminPin, clearAuth, loadAuth, saveAuth, type Auth,
+  apiFetch, AuthError, authenticateAdmin, authenticateSocio, changeAdminPin, clearAuth, loadAuth, saveAuth, type Auth,
 } from './lib/api';
 import {
   betLinesCost, computeMonthlyData, computeTotals, drawBetLines, formatDateShort,
@@ -52,6 +52,21 @@ const emptyWinningForm = {
   n1: 1, n2: 2, n3: 3, n4: 4, n5: 5, n6: 6,
   complementario: 7, reintegro: 0, joker: '',
 };
+
+/** Traduce el fallo real de la lectura IA (sesión, configuración o red) a un mensaje útil. */
+function describeAiError(error: unknown): string {
+  if (error instanceof AuthError) {
+    return 'Tu sesión ha caducado. Vuelve a identificarte y repite la foto; mientras tanto puedes introducir las apuestas a mano.';
+  }
+  const message = error instanceof Error ? error.message.trim() : '';
+  if (/GEMINI_API_KEY|clave de Gemini/i.test(message)) {
+    return 'La lectura IA no está configurada en el servidor (falta GEMINI_API_KEY). La foto queda guardada y puedes introducir las apuestas a mano.';
+  }
+  if (message && !/failed to fetch|networkerror|load failed|fetch failed/i.test(message)) {
+    return `No se pudo leer el boleto con IA: ${message} La foto queda guardada y puedes introducir las apuestas a mano.`;
+  }
+  return 'No se pudo conectar con el servicio de IA. La foto queda guardada y puedes introducir las apuestas a mano.';
+}
 
 export default function App() {
   // ---------- Sesión: el rol lo decide el token firmado por el servidor ----------
@@ -593,6 +608,16 @@ export default function App() {
   const processTicketWithAi = async (dataUrl: string) => {
     setIsExtractingTicket(true);
     setExtractionStatus({ type: 'warning', message: 'Leyendo boleto y extrayendo apuestas con IA...' });
+    // La lectura IA exige sesión válida: si el socio aún no tiene token, se crea aquí.
+    const session = await ensureSocioAuth();
+    if (!session) {
+      setIsExtractingTicket(false);
+      setExtractionStatus({
+        type: 'warning',
+        message: 'No se pudo abrir una sesión para leer la foto. Vuelve a identificarte o introduce las apuestas a mano.',
+      });
+      return;
+    }
     try {
       const response = await apiFetch(
         '/api/gemini/extract-ticket',
@@ -601,7 +626,7 @@ export default function App() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ imageBase64: dataUrl }),
         },
-        authRef.current,
+        session,
       );
       const result = await response.json();
       if (!result.success || !result.data) {
@@ -646,9 +671,10 @@ export default function App() {
         });
       }
     } catch (err: any) {
+      if (err instanceof AuthError) updateAuth(null);
       setExtractionStatus({
         type: 'warning',
-        message: 'No se pudo conectar con el servicio de IA. La foto queda guardada y puedes introducir las apuestas a mano.',
+        message: describeAiError(err),
       });
     } finally {
       setIsExtractingTicket(false);
@@ -1089,6 +1115,12 @@ export default function App() {
   const handleAiExtractAndAutoFill = async (drawId: string, dataUrl: string) => {
     setExtractingDrawId(drawId);
     showToast('info', 'Leyendo boleto y recuperando los números jugados por la peña...', 'IA Procesando');
+    const session = await ensureSocioAuth();
+    if (!session) {
+      setExtractingDrawId(null);
+      showToast('error', 'No se pudo abrir una sesión para leer la foto. Vuelve a identificarte.');
+      return;
+    }
     try {
       const response = await apiFetch(
         '/api/gemini/extract-ticket',
@@ -1097,7 +1129,7 @@ export default function App() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ imageBase64: dataUrl }),
         },
-        authRef.current,
+        session,
       );
       const result = await response.json();
       if (!result.success || !result.data) {
@@ -1136,7 +1168,8 @@ export default function App() {
         ok ? 'Apuestas Guardadas' : 'Error',
       );
     } catch (error: any) {
-      showToast('error', error.message || 'Error al conectar con la IA para leer el boleto.');
+      if (error instanceof AuthError) updateAuth(null);
+      showToast('error', describeAiError(error));
     } finally {
       setExtractingDrawId(null);
     }

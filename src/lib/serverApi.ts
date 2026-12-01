@@ -296,7 +296,15 @@ async function authenticate(req: ApiRequest, env: ApiEnvironment): Promise<AuthR
 }
 
 const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
-const FALLBACK_GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-4-hydrogen', 'gemini-3.1-flash-lite'];
+// Se mantienen también los modelos estables de Google: si la rotación falla
+// porque los nombres nuevos no existen en la API, la lectura sigue funcionando.
+const FALLBACK_GEMINI_MODELS = [
+  'gemini-3.8-flash',
+  'gemini-4-hydrogen',
+  'gemini-3.1-flash-lite',
+  'gemini-2.5-flash',
+  'gemini-2.0-flash',
+];
 
 function resolveGeminiModels(configured?: string): string[] {
   const clean = (configured || '').trim().replace(/^models\//, '');
@@ -612,7 +620,15 @@ export async function handleApiRequest(req: ApiRequest, env: ApiEnvironment): Pr
       });
       const cleaned = (text || '{}').replace(/```json/gi, '').replace(/```/g, '').trim();
       const jsonMatch = cleaned.match(/\{[\s\S]*\}/);
-      return { status: 200, body: { success: true, data: JSON.parse(jsonMatch ? jsonMatch[0] : cleaned) } };
+      let parsed: unknown = {};
+      try {
+        parsed = JSON.parse(jsonMatch ? jsonMatch[0] : cleaned);
+      } catch {
+        // La IA respondió algo que no es JSON: se devuelve vacío para que el
+        // usuario rellene las apuestas a mano en lugar de mostrar un error técnico.
+        parsed = {};
+      }
+      return { status: 200, body: { success: true, data: parsed } };
     } catch (error) {
       return { status: 500, body: { error: error instanceof Error ? error.message : 'Error al analizar la foto del boleto con IA.' } };
     }
