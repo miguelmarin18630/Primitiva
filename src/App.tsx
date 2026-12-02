@@ -1281,7 +1281,7 @@ export default function App() {
     }
   };
 
-  const buildShareMessageForTab = (tab: Tab): string => {
+  const buildShareMessageForTab = (tab: Tab, statsForAi: OfficialStats | null = officialStats): string => {
     const appLink = `📲 Consulta la app en tiempo real aquí:\n${window.location.origin}`;
     const pad2 = (n: number) => String(n).padStart(2, '0');
 
@@ -1371,12 +1371,8 @@ export default function App() {
     }
 
     if (tab === 'ai') {
-      if (aiResponse.trim()) {
-        return aiResponse.includes(window.location.origin) ? aiResponse : `${aiResponse}\n\n${appLink}`;
-      }
-      if (officialStats && officialStats.totalDraws > 0) {
-        return `${buildFrequentNumbersMessage(officialStats)}\n\n${appLink}`;
-      }
+      const stats = statsForAi ?? localStatsForRange(statsFromDate, statsToDate);
+      return `${buildAiTabShareMessage(stats)}\n\n${appLink}`;
     }
 
     const nextPending = upcomingDraws[0];
@@ -1402,10 +1398,14 @@ export default function App() {
 
   const handleShareCurrentTab = async () => {
     const tabTitle = getShareTabTitle(activeTab);
+    let statsForAi = officialStats;
+    if (activeTab === 'ai' && (!statsForAi || statsForAi.fromDate !== statsFromDate || statsForAi.toDate !== statsToDate)) {
+      statsForAi = await loadOfficialStatsRange(statsFromDate, statsToDate);
+    }
     const ok = await copyToClipboard(
-      buildShareMessageForTab(activeTab),
+      buildShareMessageForTab(activeTab, statsForAi),
       'Copiado',
-      `Información de «${tabTitle}» copiada al portapapeles, lista para WhatsApp.`,
+      `Información completa de «${tabTitle}» copiada al portapapeles, lista para WhatsApp.`,
     );
     if (ok) {
       setCopiedNotification(true);
@@ -1830,35 +1830,80 @@ export default function App() {
     if (stats.totalDraws === 0) {
       return `No se encontraron resultados oficiales en el periodo del ${formatDateShort(stats.fromDate)} al ${formatDateShort(stats.toDate)}.`;
     }
-    const topNumbers = [...stats.numberCounts.entries()]
-      .sort((a, b) => b[1] - a[1] || a[0] - b[0])
-      .slice(0, 18);
-    const coldNumbers = Array.from({ length: 49 }, (_, index) => [index + 1, stats.numberCounts.get(index + 1) ?? 0] as [number, number])
-      .sort((a, b) => a[1] - b[1] || a[0] - b[0])
-      .slice(0, 6);
-    const topComplements = [...stats.complementCounts.entries()]
-      .sort((a, b) => b[1] - a[1] || a[0] - b[0])
-      .slice(0, 5);
-    const topReintegros = [...stats.reintegroCounts.entries()]
-      .sort((a, b) => b[1] - a[1] || a[0] - b[0])
-      .slice(0, 3);
+    const allNumbersSorted = Array.from({ length: 49 }, (_, index) => [index + 1, stats.numberCounts.get(index + 1) ?? 0] as [number, number])
+      .sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+    const hotNumbers = allNumbersSorted.slice(0, 25);
+    const coldNumbers = [...allNumbersSorted].reverse().slice(0, 24);
+    const allComplements = [...stats.complementCounts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+    const allReintegros = Array.from({ length: 10 }, (_, r) => [r, stats.reintegroCounts.get(r) ?? 0] as [number, number])
+      .sort((a, b) => b[1] - a[1] || a[0] - b[0]);
     const pad2 = (n: number) => String(n).padStart(2, '0');
     const sourceText = stats.source === 'official'
       ? 'Histórico oficial completo de La Primitiva (lunes, jueves y sábados).'
       : 'Calculado con los sorteos registrados en la app.';
 
-    return `📈 *NÚMEROS MÁS FRECUENTES DE LA PRIMITIVA*\n` +
+    return `📈 *ESTADÍSTICA COMPLETA DE LA PRIMITIVA (01–49)*\n` +
       `📅 *Periodo seleccionado:* ${formatDateShort(stats.fromDate)} al ${formatDateShort(stats.toDate)}\n` +
-      `🎰 *Sorteos oficiales analizados:* ${stats.totalDraws}\n\n` +
-      `🔥 *Bolas que más han salido:*\n` +
-      `${topNumbers.map(([number, times]) => `${pad2(number)} (${times} veces)`).join(' · ')}\n\n` +
-      `❄️ *Bolas que menos han salido (frías):*\n` +
-      `${coldNumbers.map(([number, times]) => `${pad2(number)} (${times})`).join(' · ')}\n\n` +
-      `➕ *Complementarios más frecuentes:*\n` +
-      `${topComplements.map(([number, times]) => `${pad2(number)} (${times})`).join(' · ')}\n\n` +
-      `🎯 *Reintegros más repetidos:*\n` +
-      `${topReintegros.map(([number, times]) => `R${number} (${times} veces)`).join(' · ')}\n\n` +
+      `🎰 *Sorteos analizados:* ${stats.totalDraws}\n\n` +
+      `🔥 *Mitad superior (más frecuentes, 1.º al 25.º):*\n` +
+      `${hotNumbers.map(([number, times]) => `${pad2(number)} (${times}v)`).join(' · ')}\n\n` +
+      `❄️ *Mitad inferior (menos frecuentes/frías, 49.º al 26.º):*\n` +
+      `${coldNumbers.map(([number, times]) => `${pad2(number)} (${times}v)`).join(' · ')}\n\n` +
+      `➕ *Complementarios salidos (${allComplements.length}):*\n` +
+      `${allComplements.length ? allComplements.map(([number, times]) => `${pad2(number)} (${times}v)`).join(' · ') : 'Sin datos'}\n\n` +
+      `🎯 *Todos los reintegros (0–9):*\n` +
+      `${allReintegros.map(([number, times]) => `R${number} (${times}v)`).join(' · ')}\n\n` +
       sourceText;
+  };
+
+  const buildAiTabShareMessage = (stats: OfficialStats) => {
+    const pad2 = (n: number) => String(n).padStart(2, '0');
+    const strategySections: { id: BetStrategy; heading: string }[] = [
+      { id: 'reduced', heading: '1. Sistema Reducido de Peña (Cobertura Matemática)' },
+      { id: 'gauss', heading: '2. Suma Óptima (Campana de Gauss: 115–185)' },
+      { id: 'balanced', heading: '3. Fórmula de Oro (3 Pares / 3 Impares)' },
+      { id: 'highlow', heading: '4. Equilibrio Altos / Bajos y Decenas (3B + 3A)' },
+      { id: 'hot', heading: '5. Bolas Más Frecuentes' },
+      { id: 'cold', heading: '6. Números Fríos (Atrasados)' },
+      { id: 'antidates', heading: '7. Antifechas / Premios Menos Compartidos (32–49)' },
+    ];
+
+    const strategiesText = strategySections.map(({ id, heading }) => {
+      const { lines, reintegro } = computeBetsByStrategy(stats, calcBetCount, id);
+      const formattedLines = lines
+        .map((l) => `  • #${l.line}: ${l.numbers.map(pad2).join('-')} (Suma ${l.numbers.reduce((a, b) => a + b, 0)})`)
+        .join('\n');
+      return `*${heading}* (R${reintegro})\n${formattedLines}`;
+    }).join('\n\n');
+
+    const reintegrosRanking = Array.from({ length: 10 }, (_, r) => ({
+      reintegro: r,
+      count: stats.reintegroCounts.get(r) ?? 0,
+    })).sort((a, b) => b.count - a.count || a.reintegro - b.reintegro);
+    const reintegrosText = reintegrosRanking
+      .map((item, idx) => `${idx + 1}.º R${item.reintegro}: ${item.count}v (${((item.count / (stats.totalDraws || 1)) * 100).toFixed(1)}%)`)
+      .join(' · ');
+
+    const allNumbersSorted = Array.from({ length: 49 }, (_, i) => [i + 1, stats.numberCounts.get(i + 1) ?? 0] as [number, number])
+      .sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+    const allComplements = [...stats.complementCounts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+
+    const fixedQueriesText = syndicate.fixedQueries.length > 0
+      ? `\n\n📌 *Consultas fijas guardadas (${syndicate.fixedQueries.length}):*\n` +
+        syndicate.fixedQueries.map((q) => `• *${q.title}:* ${q.result}`).join('\n')
+      : '';
+
+    return `🤖 *HERRAMIENTAS E IA (${syndicate.name})* 🎰\n` +
+      `📅 *9. Rango analizado:* ${formatDateShort(stats.fromDate)} al ${formatDateShort(stats.toDate)} (${stats.totalDraws} sorteos · ${calcBetCount} apuestas por estrategia)\n\n` +
+      `${strategiesText}\n\n` +
+      `*8. Estudio de Reintegros y Rentabilidad (0–9):*\n` +
+      `${reintegrosText}\n\n` +
+      `📊 *Ranking completo de los 49 números (01–49):*\n` +
+      `${allNumbersSorted.map(([n, times]) => `${pad2(n)}(${times})`).join(' · ')}\n\n` +
+      `➕ *Complementarios:* ${allComplements.length ? allComplements.map(([n, times]) => `${pad2(n)}(${times})`).join(' · ') : 'Sin datos'}` +
+      fixedQueriesText;
   };
 
   const buildCalculatedBetsMessage = (stats: OfficialStats, count: number, strategy: BetStrategy = 'reduced') => {
