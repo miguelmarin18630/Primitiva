@@ -2511,7 +2511,7 @@ export default function App() {
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-base font-bold text-white flex items-center gap-2"><Wallet className="w-4 h-4 text-amber-400" /> Aportaciones Extras</h2>
-                  <p className="text-xs text-slate-400">Aportaciones fuera de la cuota mensual, como los 3 € de LETI. Total: <strong className="text-amber-300">{money(totals.totalExtras)}</strong>.</p>
+                  <p className="text-xs text-slate-400">Aportaciones fuera de la cuota mensual. Total: <strong className="text-amber-300">{money(totals.totalExtras)}</strong>.</p>
                 </div>
                 {isAdmin && (
                   <button
@@ -2650,7 +2650,6 @@ export default function App() {
                     <span className="text-slate-400">Total aportado:</span>
                     <span className="text-base font-bold text-emerald-400 tabular-nums">{money(member.totalPaid)}</span>
                   </div>
-                  {member.notes && <div className="text-xs text-slate-400 bg-slate-900/40 p-2 rounded-lg border border-slate-800 break-words">{member.notes}</div>}
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
                     <button onClick={() => { setSelectedMemberForHistory(member); setShowHistoryModal(true); }} className="px-2.5 py-1.5 text-xs font-medium text-slate-300 bg-slate-900 hover:bg-slate-800 hover:text-white rounded-lg border border-slate-800 flex items-center gap-1.5">
                       <History className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> Ver Pagos ({getMemberPayments(member).length})
@@ -4085,7 +4084,7 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="space-y-2 pt-2 border-t border-slate-800">
+                <div className="space-y-2.5 pt-2 border-t border-slate-800">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2">
                       <button
@@ -4120,27 +4119,13 @@ export default function App() {
                         <span>Copiar y abrir Loterías</span>
                       </a>
                     </div>
-                    <div className="flex items-center gap-2 ml-auto">
-                      <button
-                        type="button"
-                        onClick={() => setShowCalculateBetModal(false)}
-                        className="px-3.5 py-2 text-xs text-slate-300 bg-slate-900 hover:bg-slate-800 rounded-xl border border-slate-800"
-                      >
-                        Cerrar
-                      </button>
-                      {canAddBets && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowCalculateBetModal(false);
-                            openNewDrawModal(lines);
-                          }}
-                          className="px-4 py-2 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-md flex items-center gap-1.5"
-                        >
-                          <Plus className="w-3.5 h-3.5" /> Usar en nuevo boleto
-                        </button>
-                      )}
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowCalculateBetModal(false)}
+                      className="ml-auto px-3.5 py-2 text-xs font-medium text-slate-300 bg-slate-900 hover:bg-slate-800 rounded-xl border border-slate-800 shrink-0"
+                    >
+                      Cerrar
+                    </button>
                   </div>
                   <div className="text-[11px] text-slate-400 flex flex-wrap items-center justify-between gap-2">
                     <span>Si tu navegador bloquea el acceso directo al boleto, entra desde la portada oficial:</span>
