@@ -1419,21 +1419,144 @@ export default function App() {
     }
   };
 
-  const buildWhatsAppMessage = () =>
-    `📢 *RESUMEN DE NUESTRA PEÑA (${syndicate.name})* 🎰\n` +
-    `📅 *Fecha:* ${new Date().toLocaleDateString('es-ES')}\n\n` +
-    `👥 *Socios:* ${syndicate.members.length} (${paidThisMonth.size} con la cuota de ${monthNameFromKey(activeMonth)} pagada, de ${money(syndicate.monthlyFee)} por socio)\n` +
-    `💰 *Total histórico + extras:* ${money(totals.totalPagado)} (extras: ${money(totals.totalExtras)})\n` +
-    `🎟️ *Total jugado:* ${money(totals.totalJugado)} (${syndicate.draws.reduce((acc, draw) => acc + drawBetLines(draw).length, 0)} apuestas de 1 €)\n` +
-    `🏆 *Premios ganados:* ${money(totals.totalPremios)}\n` +
-    `💸 *Ya repartido:* ${money(totals.totalDistribuido)}\n` +
-    `🏦 *CAJA ACTUAL DISPONIBLE:* *${money(totals.totalCaja)}*\n\n` +
-    `✨ Con ${money(totals.totalCaja)} en caja tenemos cubiertos los próximos *${totals.futureDrawsPossible} sorteos* sin poner más dinero.\n\n` +
-    `📲 Consulta la app en tiempo real aquí:\n${window.location.origin}\n\n` +
-    `¡A por el bote! 🍀`;
+  const getShareTabTitle = (tab: Tab): string => {
+    switch (tab) {
+      case 'resumen': return 'Resumen General';
+      case 'cuotas': return `Cuotas de ${monthNameFromKey(activeMonth)}`;
+      case 'socios': return 'Socios';
+      case 'sorteos': return 'Sorteos y Boletos';
+      case 'meses': return 'Arrastre de Meses';
+      case 'reparto': return 'Reparto y Ganancias';
+      case 'ai': return 'Herramientas e IA';
+    }
+  };
 
-  const generateWhatsAppMessage = async () => {
-    const ok = await copyToClipboard(buildWhatsAppMessage(), 'Copiado', 'Resumen copiado al portapapeles, listo para WhatsApp.');
+  const buildShareMessageForTab = (tab: Tab): string => {
+    const appLink = `📲 Consulta la app en tiempo real aquí:\n${window.location.origin}`;
+    const pad2 = (n: number) => String(n).padStart(2, '0');
+
+    if (tab === 'cuotas') {
+      const paidList = syndicate.members.filter((m) => isPaidInMonth(m.id, activeMonth)).map((m) => m.name);
+      const pendingList = syndicate.members.filter((m) => !isPaidInMonth(m.id, activeMonth)).map((m) => m.name);
+      const extrasLines = syndicate.extraContributions
+        .slice(-5)
+        .reverse()
+        .map((e) => `• ${e.memberOrConcept}: +${money(e.amount)} (${formatDateShort(e.date)}${e.notes ? ` · ${e.notes}` : ''})`);
+      return (
+        `💳 *CUOTAS Y EXTRAS (${syndicate.name})* 🎰\n` +
+        `📅 *Mes del tablero:* ${monthNameFromKey(activeMonth)} (cuota ${money(syndicate.monthlyFee)})\n\n` +
+        `✅ *Pagados (${paidList.length}/${syndicate.members.length}):* ${paidList.length ? paidList.join(', ') : 'Ninguno'}\n` +
+        `⏳ *Pendientes (${pendingList.length}):* ${pendingList.length ? pendingList.join(', ') : 'Todos al día 🎉'}\n` +
+        `💶 *Cuotas nuevas del mes:* ${money(freshMoneyThisMonth)}\n` +
+        `➕ *Total extras:* ${money(totals.totalExtras)}` +
+        (extrasLines.length ? `\n\n*Últimas aportaciones extras:*\n${extrasLines.join('\n')}` : '') +
+        `\n\n🏦 *Caja disponible:* ${money(totals.totalCaja)}\n\n${appLink}`
+      );
+    }
+
+    if (tab === 'socios') {
+      const memberLines = syndicate.members.map(
+        (m) => `• *${m.name}:* ${money(m.totalPaid)} aportados · ${isPaidInMonth(m.id, activeMonth) ? '✅ Al corriente' : '⏳ Pendiente'} (${monthNameFromKey(activeMonth)})`,
+      );
+      return (
+        `👥 *SOCIOS DE ${syndicate.name}* (${syndicate.members.length}) 🎰\n` +
+        `📅 *Cuota ${monthNameFromKey(activeMonth)}:* ${money(syndicate.monthlyFee)} (${paidThisMonth.size}/${syndicate.members.length} pagados)\n\n` +
+        `${memberLines.join('\n')}\n\n` +
+        `🏦 *Caja disponible:* ${money(totals.totalCaja)}\n\n${appLink}`
+      );
+    }
+
+    if (tab === 'sorteos') {
+      const filterDesc =
+        `${drawMonthFilter === 'all' ? 'Todos los meses' : monthNameFromKey(drawMonthFilter)}` +
+        `${onlyPrizesFilter ? ' · Solo premiados' : ''}`;
+      const filteredCost = filteredDraws.reduce((sum, d) => sum + d.betCost, 0);
+      const filteredPrizes = filteredDraws.reduce((sum, d) => sum + d.prizeWon, 0);
+      const recentList = filteredDraws.slice(0, 8).map((d) => {
+        const betsCount = drawBetLines(d).length;
+        const officialText = d.officialCombination
+          ? `Oficial: ${d.officialCombination.numbers.map(pad2).join('-')} (C:${pad2(d.officialCombination.complementario)} R:${d.officialCombination.reintegro})`
+          : '⏳ Pendiente de resultado';
+        const prizeText = d.prizeWon > 0 ? ` · 🏆 *+${money(d.prizeWon)}*` : '';
+        return `• #${d.index} (${d.displayDate} ${d.dayOfWeek}) · ${betsCount} ap. (${money(d.betCost)})${prizeText}\n  ${officialText}`;
+      });
+      return (
+        `🎟️ *SORTEOS Y BOLETOS (${syndicate.name})* 🎰\n` +
+        `🔎 *Filtro:* ${filterDesc} (${filteredDraws.length} sorteos)\n` +
+        `💶 *Jugado:* ${money(filteredCost)} · 🏆 *Premios:* ${money(filteredPrizes)}\n\n` +
+        (recentList.length
+          ? `${recentList.join('\n')}${filteredDraws.length > recentList.length ? `\n…y ${filteredDraws.length - recentList.length} sorteos más en la app.` : ''}\n\n`
+          : 'No hay sorteos con este filtro.\n\n') +
+        appLink
+      );
+    }
+
+    if (tab === 'meses') {
+      const monthLines = monthlyData.map(
+        (m) =>
+          `• *${m.monthName}:* ${m.drawsCount} sorteos · Aport. ${money(m.contributions)} · Gasto ${money(m.cost)} · Premios ${money(m.prizes)} · Caja *${money(m.carriedBalance)}*`,
+      );
+      return (
+        `📊 *ARRASTRE DE MESES (${syndicate.name})* 🎰\n\n` +
+        `${monthLines.join('\n')}\n\n` +
+        `🏦 *Caja actual acumulada:* *${money(totals.totalCaja)}*\n` +
+        `✨ Cubiertos los próximos *${totals.futureDrawsPossible} sorteos* (~${Math.floor(totals.futureDrawsPossible / 2)} semanas).\n\n` +
+        appLink
+      );
+    }
+
+    if (tab === 'reparto') {
+      const distLines = syndicate.distributions
+        .slice(-4)
+        .reverse()
+        .map((d) => `• ${formatDateShort(d.date)}: ${money(d.amount)} (${money(d.perMember)}/socio)`);
+      return (
+        `💸 *REPARTO Y GANANCIAS (${syndicate.name})* 🎰\n` +
+        `👥 *Socios con derecho a reparto:* ${syndicate.members.length}\n\n` +
+        `🏆 *Opción A (Repartir solo premios):* ${money(totals.totalPremios)} → *${money(perMember(totals.totalPremios))}* por socio (quedan ${money(totals.totalCaja - totals.totalPremios)} en caja)\n` +
+        `🍻 *Opción B (Liquidar toda la caja):* ${money(totals.totalCaja)} → *${money(perMember(totals.totalCaja))}* por socio (caja a 0 €)` +
+        (distLines.length ? `\n\n*Repartos ejecutados:*\n${distLines.join('\n')}` : '') +
+        `\n\n${appLink}`
+      );
+    }
+
+    if (tab === 'ai') {
+      if (aiResponse.trim()) {
+        return aiResponse.includes(window.location.origin) ? aiResponse : `${aiResponse}\n\n${appLink}`;
+      }
+      if (officialStats && officialStats.totalDraws > 0) {
+        return `${buildFrequentNumbersMessage(officialStats)}\n\n${appLink}`;
+      }
+    }
+
+    const nextPending = upcomingDraws[0];
+    const upcomingLine = nextPending
+      ? `\n🎫 *Próximo sorteo pendiente:* ${nextPending.dayOfWeek} ${nextPending.displayDate} (${drawBetLines(nextPending).length} apuestas · ${money(nextPending.betCost)})\n`
+      : '';
+
+    return (
+      `📢 *RESUMEN DE NUESTRA PEÑA (${syndicate.name})* 🎰\n` +
+      `📅 *Fecha:* ${new Date().toLocaleDateString('es-ES')}\n\n` +
+      `👥 *Socios:* ${syndicate.members.length} (${paidThisMonth.size} con la cuota de ${monthNameFromKey(activeMonth)} pagada, de ${money(syndicate.monthlyFee)} por socio)\n` +
+      `💰 *Total histórico + extras:* ${money(totals.totalPagado)} (extras: ${money(totals.totalExtras)})\n` +
+      `🎟️ *Total jugado:* ${money(totals.totalJugado)} (${syndicate.draws.reduce((acc, draw) => acc + drawBetLines(draw).length, 0)} apuestas de 1 €)\n` +
+      `🏆 *Premios ganados:* ${money(totals.totalPremios)}\n` +
+      `💸 *Ya repartido:* ${money(totals.totalDistribuido)}\n` +
+      `🏦 *CAJA ACTUAL DISPONIBLE:* *${money(totals.totalCaja)}*\n` +
+      upcomingLine +
+      `\n✨ Con ${money(totals.totalCaja)} en caja tenemos cubiertos los próximos *${totals.futureDrawsPossible} sorteos* sin poner más dinero.\n\n` +
+      `${appLink}\n\n` +
+      `¡A por el bote! 🍀`
+    );
+  };
+
+  const handleShareCurrentTab = async () => {
+    const tabTitle = getShareTabTitle(activeTab);
+    const ok = await copyToClipboard(
+      buildShareMessageForTab(activeTab),
+      'Copiado',
+      `Información de «${tabTitle}» copiada al portapapeles, lista para WhatsApp.`,
+    );
     if (ok) {
       setCopiedNotification(true);
       window.setTimeout(() => setCopiedNotification(false), 3000);
@@ -1549,39 +1672,6 @@ export default function App() {
       void loadOfficialStatsRange(statsFromDate, statsToDate);
     }
   }, [activeTab, loadOfficialStatsRange, officialStats, statsFromDate, statsToDate]);
-
-  const nextDrawDates = (count: number): string[] => {
-    if (count <= 0) return [];
-    const existing = new Set(syndicate.draws.map((draw) => draw.date));
-    const cursor = new Date(`${todayISO()}T00:00:00Z`);
-    const dates: string[] = [];
-    // Jueves (4) y sábados (6); como máximo dos años de búsqueda.
-    for (let checked = 0; checked < 730 && dates.length < count; checked += 1) {
-      cursor.setUTCDate(cursor.getUTCDate() + 1);
-      const weekday = cursor.getUTCDay();
-      if (weekday !== 4 && weekday !== 6) continue;
-      const iso = cursor.toISOString().slice(0, 10);
-      if (!existing.has(iso)) dates.push(iso);
-    }
-    return dates;
-  };
-
-  const buildFutureDrawsMessage = () => {
-    const count = totals.futureDrawsPossible;
-    if (count === 0) {
-      return 'No hay caja suficiente para cubrir el próximo sorteo. Hay que reunir más cuotas o aportaciones antes de seguir jugando.';
-    }
-    const dates = nextDrawDates(Math.min(count, 10));
-    const lines = dates.map((iso, index) => `${index + 1}. ${weekdayFromDate(iso)} ${formatDateShort(iso)}`);
-    const weeks = Math.floor(count / 2);
-    return `📅 *PRÓXIMOS SORTEOS CUBIERTOS* 🎰\n\n` +
-      `Caja disponible: *${money(totals.totalCaja)}*\n` +
-      `Coste por sorteo: ${money(syndicate.costPerDraw)} (5 apuestas × 1 €)\n` +
-      `Sorteos que podemos jugar sin aportaciones: *${count}* (aprox. ${weeks} semanas a jueves y sábados).\n\n` +
-      `Próximas fechas previstas:\n${lines.join('\n')}` +
-      (count > dates.length ? `\n…y ${count - dates.length} sorteos más.` : '') +
-      `\n\n📲 Consulta la app en tiempo real aquí:\n${window.location.origin}`;
-  };
 
   /** Calcula N apuestas (1..8) según la estrategia elegida: más frecuentes, fríos o 3 pares / 3 impares. */
   const computeBetsByStrategy = useCallback((
@@ -1933,7 +2023,7 @@ export default function App() {
                 </button>
               )}
 
-              <button onClick={() => void generateWhatsAppMessage()} className="h-9 px-3 text-xs font-medium text-emerald-300 bg-emerald-950/70 hover:bg-emerald-900 border border-emerald-700/60 rounded-lg shrink-0 whitespace-nowrap flex items-center justify-center gap-1.5" title="Copiar resumen para WhatsApp">
+              <button onClick={() => void handleShareCurrentTab()} className="h-9 px-3 text-xs font-medium text-emerald-300 bg-emerald-950/70 hover:bg-emerald-900 border border-emerald-700/60 rounded-lg shrink-0 whitespace-nowrap flex items-center justify-center gap-1.5" title={`Copiar datos de «${getShareTabTitle(activeTab)}» para WhatsApp`}>
                 <Share2 className="w-3.5 h-3.5 shrink-0" />
                 <span>{copiedNotification ? '¡Copiado!' : 'Compartir'}</span>
               </button>
@@ -2003,9 +2093,9 @@ export default function App() {
             )}
 
             <button
-              onClick={() => void generateWhatsAppMessage()}
+              onClick={() => void handleShareCurrentTab()}
               className="h-9 flex-1 px-2 text-[11px] font-semibold text-emerald-300 bg-emerald-950/70 hover:bg-emerald-900 border border-emerald-700/60 rounded-lg whitespace-nowrap flex items-center justify-center gap-1 min-w-0"
-              title="Copiar resumen para WhatsApp"
+              title={`Copiar datos de «${getShareTabTitle(activeTab)}» para WhatsApp`}
             >
               <Share2 className="w-3.5 h-3.5 shrink-0" />
               <span className="truncate">{copiedNotification ? '¡Copiado!' : 'Compartir'}</span>
@@ -2806,7 +2896,7 @@ export default function App() {
             <div className="text-center space-y-2">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs"><Sparkles className="w-3.5 h-3.5 shrink-0" /> Opciones fijas, sin consultas libres</div>
               <h1 className="text-xl sm:text-3xl font-extrabold text-white break-words">Herramientas e IA de {syndicate.name}</h1>
-              <p className="text-sm text-slate-400">Opciones automáticas, música de la peña y comunicados para el grupo.</p>
+              <p className="text-sm text-slate-400">Calculador de apuestas, estadísticas oficiales y música de la peña.</p>
             </div>
 
             {/* OPCIÓN DE MÚSICA DE FONDO (IA Y HERRAMIENTAS) */}
@@ -3094,25 +3184,11 @@ export default function App() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
-                onClick={() => void showFixedResult(buildWhatsAppMessage(), 'Comunicado de WhatsApp copiado al portapapeles.')}
-                className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 rounded-xl p-4 text-left transition-colors space-y-1"
-              >
-                <div className="text-sm font-semibold text-white">1. Comunicado WhatsApp</div>
-                <div className="text-xs text-slate-400">Resumen de socios, caja, sorteos y premios, listo para pegar en el grupo.</div>
-              </button>
-              <button
-                onClick={() => void showFixedResult(buildFutureDrawsMessage(), 'Proyección de sorteos copiada al portapapeles.')}
-                className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 rounded-xl p-4 text-left transition-colors space-y-1"
-              >
-                <div className="text-sm font-semibold text-white">2. Comunicado de futuros sorteos</div>
-                <div className="text-xs text-slate-400">Fechas previstas de jueves y sábado cubiertas con la caja actual.</div>
-              </button>
-              <button
                 onClick={() => openBetCalculator('hot')}
                 disabled={isLoadingStats}
                 className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 disabled:opacity-60 rounded-xl p-4 text-left transition-colors space-y-1"
               >
-                <div className="text-sm font-semibold text-white">3. Calcula tu apuesta (1 a 8 apuestas)</div>
+                <div className="text-sm font-semibold text-white">1. Calcula tu apuesta (1 a 8 apuestas)</div>
                 <div className="text-xs text-slate-400">
                   Elige cuántas apuestas vas a hacer y calcula cada línea con los 6 números que más han salido en el periodo.
                 </div>
@@ -3122,7 +3198,7 @@ export default function App() {
                 disabled={isLoadingStats}
                 className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 disabled:opacity-60 rounded-xl p-4 text-left transition-colors space-y-1"
               >
-                <div className="text-sm font-semibold text-white">4. Estrategia de Números Fríos</div>
+                <div className="text-sm font-semibold text-white">2. Estrategia de Números Fríos</div>
                 <div className="text-xs text-slate-400">
                   Calcula de 1 a 8 apuestas con los números que llevan más tiempo sin salir buscando la corrección hacia la media.
                 </div>
@@ -3132,7 +3208,7 @@ export default function App() {
                 disabled={isLoadingStats}
                 className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 disabled:opacity-60 rounded-xl p-4 text-left transition-colors space-y-1"
               >
-                <div className="text-sm font-semibold text-white">5. Fórmula de Oro (3 Pares / 3 Impares)</div>
+                <div className="text-sm font-semibold text-white">3. Fórmula de Oro (3 Pares / 3 Impares)</div>
                 <div className="text-xs text-slate-400">
                   Genera de 1 a 8 apuestas con los números más calientes respetando el equilibrio histórico 3 pares y 3 impares.
                 </div>
@@ -3142,7 +3218,7 @@ export default function App() {
                 disabled={isLoadingStats}
                 className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 disabled:opacity-60 rounded-xl p-4 text-left transition-colors space-y-1"
               >
-                <div className="text-sm font-semibold text-white">6. Estudio de Reintegros y Rentabilidad</div>
+                <div className="text-sm font-semibold text-white">4. Estudio de Reintegros y Rentabilidad</div>
                 <div className="text-xs text-slate-400">
                   Gráfica comparativa de reintegros en el periodo elegido para maximizar las semanas en que el boleto sale gratis.
                 </div>
@@ -3152,7 +3228,7 @@ export default function App() {
                   onClick={() => setShowFixedQueryModal(true)}
                   className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 rounded-xl p-4 text-left transition-colors space-y-1 sm:col-span-2"
                 >
-                  <div className="text-sm font-semibold text-white">7. Añadir consulta personalizada</div>
+                  <div className="text-sm font-semibold text-white">5. Añadir consulta personalizada</div>
                   <div className="text-xs text-slate-400">Añadir otra opción fija solo por el administrador. Se guarda para todos los socios.</div>
                 </button>
               )}
@@ -4009,56 +4085,73 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void handleShowCalculatedBets(calcBetCount, calcBetStrategy)}
-                      className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center gap-1.5"
-                    >
-                      Copiar apuestas
-                    </button>
-                    <a
-                      href="https://www.loteriasyapuestas.es/es/la-primitiva"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() => {
-                        const text = officialStats
-                          ? buildCalculatedBetsMessage(officialStats, calcBetCount, calcBetStrategy)
-                          : `${lines.map((l) => `Apuesta #${l.line}: ${l.numbers.map((n) => String(n).padStart(2, '0')).join(' - ')}`).join('\n')}\nReintegro sugerido: R${reintegro}`;
-                        setAiResponse(text);
-                        void copyToClipboard(
-                          text,
-                          'Apuestas copiadas',
-                          'Apuestas copiadas. Se ha abierto la web oficial de Loterías y Apuestas del Estado.',
-                        );
-                      }}
-                      className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 flex items-center gap-1.5 transition-colors"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
-                      <span>Copiar y abrir Loterías</span>
-                    </a>
-                  </div>
-                  <div className="flex items-center gap-2 ml-auto">
-                    <button
-                      type="button"
-                      onClick={() => setShowCalculateBetModal(false)}
-                      className="px-3.5 py-2 text-xs text-slate-300 bg-slate-900 hover:bg-slate-800 rounded-xl border border-slate-800"
-                    >
-                      Cerrar
-                    </button>
-                    {canAddBets && (
+                <div className="space-y-2 pt-2 border-t border-slate-800">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => {
-                          setShowCalculateBetModal(false);
-                          openNewDrawModal(lines);
-                        }}
-                        className="px-4 py-2 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-md flex items-center gap-1.5"
+                        onClick={() => void handleShowCalculatedBets(calcBetCount, calcBetStrategy)}
+                        className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center gap-1.5"
                       >
-                        <Plus className="w-3.5 h-3.5" /> Usar en nuevo boleto
+                        Copiar apuestas
                       </button>
-                    )}
+                      <a
+                        href="https://juegos.loteriasyapuestas.es/jugar/la-primitiva/apuesta/"
+                        target="_blank"
+                        rel="noopener"
+                        onClick={() => {
+                          const text = officialStats
+                            ? buildCalculatedBetsMessage(officialStats, calcBetCount, calcBetStrategy)
+                            : `${lines.map((l) => `Apuesta #${l.line}: ${l.numbers.map((n) => String(n).padStart(2, '0')).join(' - ')}`).join('\n')}\nReintegro sugerido: R${reintegro}`;
+                          setAiResponse(text);
+                          if (navigator.clipboard?.writeText) {
+                            void navigator.clipboard.writeText(text).then(() => {
+                              showToast(
+                                'success',
+                                'Apuestas copiadas. Se ha abierto la web oficial de Loterías y Apuestas del Estado.',
+                                'Apuestas copiadas',
+                              );
+                            }).catch(() => {});
+                          }
+                        }}
+                        className="px-3.5 py-2 text-xs font-semibold rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/40 flex items-center gap-1.5 transition-colors"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                        <span>Copiar y abrir Loterías</span>
+                      </a>
+                    </div>
+                    <div className="flex items-center gap-2 ml-auto">
+                      <button
+                        type="button"
+                        onClick={() => setShowCalculateBetModal(false)}
+                        className="px-3.5 py-2 text-xs text-slate-300 bg-slate-900 hover:bg-slate-800 rounded-xl border border-slate-800"
+                      >
+                        Cerrar
+                      </button>
+                      {canAddBets && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowCalculateBetModal(false);
+                            openNewDrawModal(lines);
+                          }}
+                          className="px-4 py-2 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-md flex items-center gap-1.5"
+                        >
+                          <Plus className="w-3.5 h-3.5" /> Usar en nuevo boleto
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                  <div className="text-[11px] text-slate-400 flex flex-wrap items-center justify-between gap-2">
+                    <span>Si tu navegador bloquea el acceso directo al boleto, entra desde la portada oficial:</span>
+                    <a
+                      href="https://www.loteriasyapuestas.es/"
+                      target="_blank"
+                      rel="noopener"
+                      className="text-amber-300 hover:text-amber-200 underline underline-offset-2"
+                    >
+                      Abrir portada de loteriasyapuestas.es
+                    </a>
                   </div>
                 </div>
               </div>
