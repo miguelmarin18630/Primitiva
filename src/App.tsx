@@ -6,8 +6,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   ArrowDownRight, ArrowUpRight, Calendar, Camera, CheckCircle2, ChevronDown, Clock,
-  DollarSign, Download, ExternalLink, Eye, Filter, History, Music, Pause, Play, Plus, RefreshCw, RotateCcw, Settings2, Share2, Shield,
-  ShieldCheck, Sparkles, Trash2, Trophy, Unlock, Upload, UserPlus, Users, Volume1, Volume2, VolumeX, Wallet,
+  DollarSign, Download, ExternalLink, Eye, Filter, History, Plus, RefreshCw, Settings2, Share2, Shield,
+  ShieldCheck, Sparkles, Trash2, Trophy, Unlock, Upload, UserPlus, Users, Wallet,
   Image as ImageIcon,
 } from 'lucide-react';
 import {
@@ -36,6 +36,7 @@ import { PwaInstallPrompt } from './components/PwaInstallPrompt';
 import { DrawCard } from './components/DrawCard';
 
 type Tab = 'resumen' | 'cuotas' | 'socios' | 'sorteos' | 'meses' | 'reparto' | 'ai';
+type BetStrategy = 'reduced' | 'gauss' | 'balanced' | 'highlow' | 'hot' | 'cold' | 'antidates';
 
 const TABS: { id: Tab; label: string; short: string }[] = [
   { id: 'resumen', label: 'Resumen General', short: 'Resumen' },
@@ -163,8 +164,9 @@ export default function App() {
   const [customDistributeAmount, setCustomDistributeAmount] = useState(50);
   const [showCalculateBetModal, setShowCalculateBetModal] = useState(false);
   const [calcBetCount, setCalcBetCount] = useState(5);
-  const [calcBetStrategy, setCalcBetStrategy] = useState<'hot' | 'cold' | 'balanced'>('hot');
+  const [calcBetStrategy, setCalcBetStrategy] = useState<BetStrategy>('reduced');
   const [showReintegrosModal, setShowReintegrosModal] = useState(false);
+  const [showStatsRangeModal, setShowStatsRangeModal] = useState(false);
 
   // ---------- Cuotas mensuales, extras y alta/baja de socios ----------
   const [selectedMonth, setSelectedMonth] = useState(() => todayISO().slice(0, 7));
@@ -185,158 +187,6 @@ export default function App() {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
   const [targetDrawIdForUpload, setTargetDrawIdForUpload] = useState<string | null>(null);
-
-  const DEFAULT_SONG = {
-    name: 'En cada bola ahí estamos (Canción oficial)',
-    url: '/assets/aistudio/En_cada_bola_ahi_estamos_9f7e7b24.mpeg',
-    isCustom: false,
-  };
-
-  const audioRef = useRef<HTMLAudioElement>(null);
-  const musicPausedManuallyRef = useRef(true);
-  const [isMusicPlaying, setIsMusicPlaying] = useState(false);
-  const [currentTrack, setCurrentTrack] = useState<{ name: string; url: string; isCustom: boolean }>(DEFAULT_SONG);
-  const [musicVolume, setMusicVolume] = useState(0.45);
-  const [loopMusic, setLoopMusic] = useState(true);
-  const customMusicInputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    audio.volume = musicVolume;
-    const isTopWindow = (() => {
-      try {
-        return window.self === window.top;
-      } catch {
-        return false;
-      }
-    })();
-
-    const pauseForBackground = () => {
-      if (!audio.paused) {
-        audio.pause();
-      }
-    };
-
-    const resumeIfActive = () => {
-      if (musicPausedManuallyRef.current) return;
-      if (document.visibilityState === 'visible' && !document.hidden) {
-        if (!isTopWindow || document.hasFocus()) {
-          void audio.play().catch(() => {});
-        }
-      }
-    };
-
-    const handleVisibilityOrForeground = () => {
-      if (document.visibilityState === 'visible' && !document.hidden) {
-        resumeIfActive();
-      } else {
-        pauseForBackground();
-      }
-    };
-
-    const handleBlur = () => {
-      if (isTopWindow) {
-        pauseForBackground();
-      }
-    };
-
-    const handleFocus = () => {
-      resumeIfActive();
-    };
-
-    document.addEventListener('visibilitychange', handleVisibilityOrForeground);
-    document.addEventListener('freeze', pauseForBackground);
-    document.addEventListener('resume', handleFocus);
-    window.addEventListener('pagehide', pauseForBackground);
-    window.addEventListener('pageshow', handleFocus);
-    window.addEventListener('blur', handleBlur);
-    window.addEventListener('focus', handleFocus);
-
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibilityOrForeground);
-      document.removeEventListener('freeze', pauseForBackground);
-      document.removeEventListener('resume', handleFocus);
-      window.removeEventListener('pagehide', pauseForBackground);
-      window.removeEventListener('pageshow', handleFocus);
-      window.removeEventListener('blur', handleBlur);
-      window.removeEventListener('focus', handleFocus);
-      audio.pause();
-    };
-  }, [musicVolume]);
-
-  const handleToggleMusic = () => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    if (!audio.paused) {
-      musicPausedManuallyRef.current = true;
-      audio.pause();
-      showToast('info', 'Música pausada.', 'Música');
-    } else {
-      musicPausedManuallyRef.current = false;
-      audio.volume = musicVolume;
-      void audio.play().then(() => {
-        setIsMusicPlaying(true);
-        showToast('success', `Sonando: ${currentTrack.name}`, 'Música en reproducción');
-      }).catch(() => {
-        showToast('error', 'No se pudo reproducir el audio en este navegador.', 'Audio');
-      });
-    }
-  };
-
-  const handleCustomMusicSelected = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
-
-    if (currentTrack.isCustom && currentTrack.url.startsWith('blob:')) {
-      URL.revokeObjectURL(currentTrack.url);
-    }
-
-    const objectUrl = URL.createObjectURL(file);
-    const cleanName = file.name.replace(/\.[^/.]+$/, '');
-    const newTrack = {
-      name: cleanName,
-      url: objectUrl,
-      isCustom: true,
-    };
-    setCurrentTrack(newTrack);
-
-    if (audioRef.current) {
-      audioRef.current.src = objectUrl;
-      audioRef.current.load();
-      musicPausedManuallyRef.current = false;
-      audioRef.current.play().then(() => {
-        setIsMusicPlaying(true);
-        showToast('success', `Canción cargada: ${cleanName}`, 'Música de la peña');
-      }).catch(() => {
-        showToast('info', `Canción "${cleanName}" lista. Pulsa reproducir para escucharla.`, 'Canción cargada');
-      });
-    }
-  };
-
-  const handleRestoreDefaultMusic = () => {
-    if (currentTrack.isCustom && currentTrack.url.startsWith('blob:')) {
-      URL.revokeObjectURL(currentTrack.url);
-    }
-    setCurrentTrack(DEFAULT_SONG);
-    if (audioRef.current) {
-      audioRef.current.src = DEFAULT_SONG.url;
-      audioRef.current.load();
-      if (!musicPausedManuallyRef.current) {
-        audioRef.current.play().catch(() => {});
-      }
-    }
-    showToast('info', 'Restablecida la canción oficial: En cada bola ahí estamos.', 'Canción oficial');
-  };
-
-  const handleVolumeChange = (newVolume: number) => {
-    const vol = Math.max(0, Math.min(1, newVolume));
-    setMusicVolume(vol);
-    if (audioRef.current) {
-      audioRef.current.volume = vol;
-    }
-  };
 
   // ---------- Cálculos derivados ----------
   const totals = useMemo(() => computeTotals(syndicate), [syndicate]);
@@ -1673,11 +1523,11 @@ export default function App() {
     }
   }, [activeTab, loadOfficialStatsRange, officialStats, statsFromDate, statsToDate]);
 
-  /** Calcula N apuestas (1..8) según la estrategia elegida: más frecuentes, fríos o 3 pares / 3 impares. */
+  /** Calcula N apuestas (1..8) según la estrategia matemática o estadística elegida. */
   const computeBetsByStrategy = useCallback((
     stats: OfficialStats | null,
     numBets: number,
-    strategy: 'hot' | 'cold' | 'balanced' = 'hot',
+    strategy: BetStrategy = 'reduced',
   ): { lines: BetLine[]; reintegro: number } => {
     const count = Math.max(1, Math.min(8, numBets));
     if (!stats || stats.totalDraws === 0) {
@@ -1692,13 +1542,154 @@ export default function App() {
     const bestReintegro = Array.from({ length: 10 }, (_, i) => i)
       .sort((a, b) => (stats.reintegroCounts.get(b) ?? 0) - (stats.reintegroCounts.get(a) ?? 0) || a - b)[0] ?? 0;
 
+    const sortedHot = Array.from({ length: 49 }, (_, i) => i + 1)
+      .sort((a, b) => (stats.numberCounts.get(b) ?? 0) - (stats.numberCounts.get(a) ?? 0) || a - b);
+
+    if (strategy === 'reduced') {
+      const poolSize = Math.min(14, Math.max(8, 7 + count));
+      const pool = sortedHot.slice(0, poolSize);
+      const combos: number[][] = [];
+      for (let a = 0; a < pool.length - 5; a++) {
+        for (let b = a + 1; b < pool.length - 4; b++) {
+          for (let c = b + 1; c < pool.length - 3; c++) {
+            for (let d = c + 1; d < pool.length - 2; d++) {
+              for (let e = d + 1; e < pool.length - 1; e++) {
+                for (let f = e + 1; f < pool.length; f++) {
+                  combos.push([pool[a], pool[b], pool[c], pool[d], pool[e], pool[f]]);
+                }
+              }
+            }
+          }
+        }
+      }
+
+      const usedSingles = new Map<number, number>();
+      const usedPairs = new Map<string, number>();
+      const chosenKeys = new Set<string>();
+      const lines: BetLine[] = [];
+
+      for (let lineIdx = 0; lineIdx < count; lineIdx++) {
+        let bestCombo = combos[0];
+        let bestScore = Number.POSITIVE_INFINITY;
+        for (const combo of combos) {
+          const sorted = [...combo].sort((x, y) => x - y);
+          const key = sorted.join(',');
+          if (chosenKeys.has(key)) continue;
+
+          let pairPenalty = 0;
+          for (let i = 0; i < 6; i++) {
+            for (let j = i + 1; j < 6; j++) {
+              pairPenalty += usedPairs.get(`${sorted[i]}-${sorted[j]}`) ?? 0;
+            }
+          }
+          let singlePenalty = 0;
+          let rankPenalty = 0;
+          for (const n of combo) {
+            singlePenalty += usedSingles.get(n) ?? 0;
+            rankPenalty += pool.indexOf(n);
+          }
+
+          const score = pairPenalty * 1000 + singlePenalty * 40 + rankPenalty;
+          if (score < bestScore) {
+            bestScore = score;
+            bestCombo = sorted;
+          }
+        }
+
+        const key = bestCombo.join(',');
+        chosenKeys.add(key);
+        for (let i = 0; i < 6; i++) {
+          usedSingles.set(bestCombo[i], (usedSingles.get(bestCombo[i]) ?? 0) + 1);
+          for (let j = i + 1; j < 6; j++) {
+            const pk = `${bestCombo[i]}-${bestCombo[j]}`;
+            usedPairs.set(pk, (usedPairs.get(pk) ?? 0) + 1);
+          }
+        }
+        lines.push({
+          line: lineIdx + 1,
+          numbers: bestCombo,
+          reintegro: bestReintegro,
+        });
+      }
+      return { lines, reintegro: bestReintegro };
+    }
+
+    if (strategy === 'gauss') {
+      const targetMin = 115;
+      const targetMax = 185;
+      const idealSum = 150;
+      const usedCount = new Map<number, number>();
+      const chosenKeys = new Set<string>();
+      const lines: BetLine[] = [];
+      const candidates = sortedHot.slice(0, 26);
+
+      for (let lineIdx = 0; lineIdx < count; lineIdx++) {
+        const picked: number[] = [];
+        const pickedSet = new Set<number>();
+
+        // Semilla rotada para asegurar combinaciones distintas en la zona óptima
+        const seedNum = candidates[(lineIdx * 2) % candidates.length];
+        picked.push(seedNum);
+        pickedSet.add(seedNum);
+
+        while (picked.length < 6) {
+          const remainingSlots = 6 - picked.length;
+          const currentSum = picked.reduce((acc, v) => acc + v, 0);
+          const neededAvg = (idealSum - currentSum) / remainingSlots;
+
+          let bestNum = -1;
+          let bestScore = Number.POSITIVE_INFINITY;
+          for (let idx = 0; idx < sortedHot.length; idx++) {
+            const n = sortedHot[idx];
+            if (pickedSet.has(n)) continue;
+            if (remainingSlots === 1) {
+              const total = currentSum + n;
+              if (total < targetMin || total > targetMax) continue;
+            }
+            const reuse = usedCount.get(n) ?? 0;
+            const distToTarget = Math.abs(n - neededAvg);
+            const score = reuse * 65 + distToTarget * 1.4 + idx * 0.9;
+            if (score < bestScore) {
+              bestScore = score;
+              bestNum = n;
+            }
+          }
+
+          if (bestNum === -1) {
+            bestNum = sortedHot.find((n) => !pickedSet.has(n)) ?? 1;
+          }
+          picked.push(bestNum);
+          pickedSet.add(bestNum);
+        }
+
+        let finalNums = [...picked].sort((a, b) => a - b);
+        const key = finalNums.join(',');
+        if (chosenKeys.has(key)) {
+          for (const alt of sortedHot) {
+            if (pickedSet.has(alt)) continue;
+            const trial = [...finalNums.slice(0, 5), alt].sort((a, b) => a - b);
+            const s = trial.reduce((acc, v) => acc + v, 0);
+            if (s >= targetMin && s <= targetMax && !chosenKeys.has(trial.join(','))) {
+              finalNums = trial;
+              break;
+            }
+          }
+        }
+        chosenKeys.add(finalNums.join(','));
+        for (const n of finalNums) usedCount.set(n, (usedCount.get(n) ?? 0) + 1);
+
+        lines.push({
+          line: lineIdx + 1,
+          numbers: finalNums,
+          reintegro: bestReintegro,
+        });
+      }
+      return { lines, reintegro: bestReintegro };
+    }
+
     if (strategy === 'balanced') {
-      const evens = Array.from({ length: 49 }, (_, i) => i + 1)
-        .filter((n) => n % 2 === 0)
-        .sort((a, b) => (stats.numberCounts.get(b) ?? 0) - (stats.numberCounts.get(a) ?? 0) || a - b);
-      const odds = Array.from({ length: 49 }, (_, i) => i + 1)
-        .filter((n) => n % 2 !== 0)
-        .sort((a, b) => (stats.numberCounts.get(b) ?? 0) - (stats.numberCounts.get(a) ?? 0) || a - b);
+      const evens = sortedHot.filter((n) => n % 2 === 0);
+      const odds = sortedHot.filter((n) => n % 2 !== 0);
 
       const lines: BetLine[] = [];
       for (let lineIdx = 0; lineIdx < count; lineIdx++) {
@@ -1708,6 +1699,104 @@ export default function App() {
         lines.push({
           line: lineIdx + 1,
           numbers: [...pickedEvens, ...pickedOdds].sort((a, b) => a - b),
+          reintegro: bestReintegro,
+        });
+      }
+      return { lines, reintegro: bestReintegro };
+    }
+
+    if (strategy === 'highlow') {
+      const lows = sortedHot.filter((n) => n <= 24);
+      const highs = sortedHot.filter((n) => n >= 25);
+      const usedCount = new Map<number, number>();
+      const lines: BetLine[] = [];
+
+      const pickBucket = (bucket: number[], qty: number, tensUsed: Set<number>) => {
+        const out: number[] = [];
+        const pickedSet = new Set<number>();
+        for (let step = 0; step < qty; step++) {
+          let best = bucket[0];
+          let bestScore = Number.POSITIVE_INFINITY;
+          for (let i = 0; i < bucket.length; i++) {
+            const n = bucket[i];
+            if (pickedSet.has(n)) continue;
+            const ten = Math.floor(n / 10);
+            const sameTenPenalty = tensUsed.has(ten) ? 18 : 0;
+            const reusePenalty = (usedCount.get(n) ?? 0) * 55;
+            const score = reusePenalty + sameTenPenalty + i * 1.1;
+            if (score < bestScore) {
+              bestScore = score;
+              best = n;
+            }
+          }
+          pickedSet.add(best);
+          tensUsed.add(Math.floor(best / 10));
+          usedCount.set(best, (usedCount.get(best) ?? 0) + 1);
+          out.push(best);
+        }
+        return out;
+      };
+
+      for (let lineIdx = 0; lineIdx < count; lineIdx++) {
+        const tensUsed = new Set<number>();
+        const pickedLows = pickBucket(lows, 3, tensUsed);
+        const pickedHighs = pickBucket(highs, 3, tensUsed);
+        lines.push({
+          line: lineIdx + 1,
+          numbers: [...pickedLows, ...pickedHighs].sort((a, b) => a - b),
+          reintegro: bestReintegro,
+        });
+      }
+      return { lines, reintegro: bestReintegro };
+    }
+
+    if (strategy === 'antidates') {
+      const antiZone = sortedHot.filter((n) => n >= 32);
+      const midZone = sortedHot.filter((n) => n < 32);
+      const usedCount = new Map<number, number>();
+      const lines: BetLine[] = [];
+
+      for (let lineIdx = 0; lineIdx < count; lineIdx++) {
+        const picked: number[] = [];
+        const pickedSet = new Set<number>();
+        // Las 3 primeras líneas usan solo zona 32-49; si piden 4..8, combinan 5 de 32-49 + 1 alta de apoyo
+        const targetAnti = count <= 3 || lineIdx < 3 ? 6 : 5;
+        if (lineIdx < 3 && (lineIdx + 1) * 6 <= antiZone.length) {
+          const slice = antiZone.slice(lineIdx * 6, lineIdx * 6 + 6);
+          slice.forEach((n) => {
+            picked.push(n);
+            pickedSet.add(n);
+            usedCount.set(n, (usedCount.get(n) ?? 0) + 1);
+          });
+        } else {
+          while (picked.length < targetAnti) {
+            let best = antiZone[0];
+            let bestScore = Number.POSITIVE_INFINITY;
+            for (let i = 0; i < antiZone.length; i++) {
+              const n = antiZone[i];
+              if (pickedSet.has(n)) continue;
+              const score = (usedCount.get(n) ?? 0) * 60 + i * 1.2;
+              if (score < bestScore) {
+                bestScore = score;
+                best = n;
+              }
+            }
+            picked.push(best);
+            pickedSet.add(best);
+            usedCount.set(best, (usedCount.get(best) ?? 0) + 1);
+          }
+          while (picked.length < 6) {
+            const support = midZone.find((n) => !pickedSet.has(n) && (usedCount.get(n) ?? 0) === 0)
+              ?? midZone.find((n) => !pickedSet.has(n))
+              ?? 31;
+            picked.push(support);
+            pickedSet.add(support);
+            usedCount.set(support, (usedCount.get(support) ?? 0) + 1);
+          }
+        }
+        lines.push({
+          line: lineIdx + 1,
+          numbers: picked.sort((a, b) => a - b),
           reintegro: bestReintegro,
         });
       }
@@ -1772,35 +1861,43 @@ export default function App() {
       sourceText;
   };
 
-  const buildCalculatedBetsMessage = (stats: OfficialStats, count: number, strategy: 'hot' | 'cold' | 'balanced' = 'hot') => {
+  const buildCalculatedBetsMessage = (stats: OfficialStats, count: number, strategy: BetStrategy = 'reduced') => {
     const { lines, reintegro } = computeBetsByStrategy(stats, count, strategy);
     const pad2 = (n: number) => String(n).padStart(2, '0');
     const linesText = lines
       .map(
         (l) =>
           `Apuesta #${l.line}: ${l.numbers.map(pad2).join(' - ')}` +
-          `  (Apariciones: ${l.numbers.map((n) => stats.numberCounts.get(n) ?? 0).join('/')})`
+          `  (Suma: ${l.numbers.reduce((a, b) => a + b, 0)} · Apariciones: ${l.numbers.map((n) => stats.numberCounts.get(n) ?? 0).join('/')})`
       )
       .join('\n');
 
-    const titleByStrategy = {
+    const titleByStrategy: Record<BetStrategy, string> = {
+      reduced: `🧮 *${count} APUESTAS EN SISTEMA REDUCIDO DE PEÑA* 🎯`,
+      gauss: `📊 *${count} APUESTAS POR SUMA ÓPTIMA (GAUSS 115–185)* 🎰`,
+      balanced: `⚖️ *${count} APUESTAS FÓRMULA 3 PARES / 3 IMPARES* 🎱`,
+      highlow: `🔀 *${count} APUESTAS EQUILIBRIO ALTOS/BAJOS Y DECENAS* 🧩`,
       hot: `🎯 *${count} APUESTAS CALCULADAS POR MAYOR FRECUENCIA* 🎰`,
       cold: `❄️ *${count} APUESTAS DE NÚMEROS FRÍOS (BOLAS ATRASADAS)* 🎲`,
-      balanced: `⚖️ *${count} APUESTAS FÓRMULA 3 PARES / 3 IMPARES* 🎱`,
-    }[strategy];
+      antidates: `💎 *${count} APUESTAS ANTIFECHAS (ZONA 32–49)* 🏆`,
+    };
 
-    const criteriaByStrategy = {
+    const criteriaByStrategy: Record<BetStrategy, string> = {
+      reduced: `Criterio: sistema reducido matemático sobre las bolas más repetidas del periodo para maximizar la cobertura de premios de 3 y 4 aciertos.`,
+      gauss: `Criterio: más del 70% de los sorteos oficiales suman entre 115 y 185 (campana de Gauss centrada en 150).`,
+      balanced: `Criterio: combina los números más frecuentes respetando la simetría 3 pares / 3 impares presente en más del 65% de los sorteos.`,
+      highlow: `Criterio: combina 3 bolas bajas (1–24) y 3 altas (25–49) repartidas en varias decenas (~63% de los sorteos).`,
       hot: `Criterio: cada apuesta selecciona los 6 números que más veces han salido en La Primitiva en el periodo seleccionado.`,
       cold: `Criterio: selecciona las bolas más atrasadas (menos frecuentes) buscando la corrección estadística hacia la media.`,
-      balanced: `Criterio: combina los números más frecuentes respetando la simetría 3 pares / 3 impares presente en más del 65% de los sorteos.`,
-    }[strategy];
+      antidates: `Criterio: prioriza bolas entre el 32 y el 49 evitando fechas de cumpleaños (1–31) para reducir premios compartidos.`,
+    };
 
-    return `${titleByStrategy}\n` +
+    return `${titleByStrategy[strategy]}\n` +
       `📅 *Rango analizado:* ${formatDateShort(stats.fromDate)} – ${formatDateShort(stats.toDate)} (${stats.totalDraws} sorteos oficiales)\n` +
       `💰 *Coste total:* ${count} € (${count} apuestas × 1 €)\n\n` +
       `${linesText}\n\n` +
       `🎯 *Reintegro más repetido:* R${reintegro} (con ${stats.reintegroCounts.get(reintegro) ?? 0} apariciones)\n\n` +
-      criteriaByStrategy;
+      criteriaByStrategy[strategy];
   };
 
   const buildReintegrosReportMessage = (stats: OfficialStats) => {
@@ -1814,7 +1911,7 @@ export default function App() {
       `\n\n💡 En La Primitiva, el reintegro devuelve el 100% de la apuesta (1 € por cada línea jugada). Jugar con el reintegro de mayor frecuencia maximiza las semanas en que el boleto de la peña sale gratis.`;
   };
 
-  const openBetCalculator = (strategy: 'hot' | 'cold' | 'balanced') => {
+  const openBetCalculator = (strategy: BetStrategy) => {
     setCalcBetStrategy(strategy);
     setShowCalculateBetModal(true);
     if (!officialStats || officialStats.fromDate !== statsFromDate || officialStats.toDate !== statsToDate) {
@@ -1836,8 +1933,16 @@ export default function App() {
 
   const handleShowCalculatedBets = async (count = calcBetCount, strategy = calcBetStrategy) => {
     const stats = await loadOfficialStatsRange(statsFromDate, statsToDate);
-    const label = strategy === 'cold' ? 'de números fríos' : strategy === 'balanced' ? 'equilibradas 3P/3I' : 'por frecuencia';
-    await showFixedResult(buildCalculatedBetsMessage(stats, count, strategy), `${count} apuestas ${label} copiadas al portapapeles.`);
+    const labelMap: Record<BetStrategy, string> = {
+      reduced: 'de sistema reducido',
+      gauss: 'por suma óptima',
+      balanced: 'equilibradas 3P/3I',
+      highlow: 'altos/bajos y decenas',
+      hot: 'por frecuencia',
+      cold: 'de números fríos',
+      antidates: 'antifechas (32–49)',
+    };
+    await showFixedResult(buildCalculatedBetsMessage(stats, count, strategy), `${count} apuestas ${labelMap[strategy]} copiadas al portapapeles.`);
   };
 
   const handleShowReintegrosReport = async () => {
@@ -1944,18 +2049,6 @@ export default function App() {
     <div className="min-h-screen w-full max-w-full overflow-x-clip bg-slate-900 text-slate-100 flex flex-col font-sans">
       <input type="file" ref={fileInputRef} accept="image/*" className="hidden" onChange={handleFileInputChange} />
       <input type="file" ref={importInputRef} accept="application/json" className="hidden" onChange={handleImportData} />
-      <input type="file" ref={customMusicInputRef} accept="audio/*" className="hidden" onChange={handleCustomMusicSelected} />
-      <audio
-        ref={audioRef}
-        src={currentTrack.url}
-        loop={loopMusic}
-        preload="none"
-        onPlay={() => setIsMusicPlaying(true)}
-        onPause={() => setIsMusicPlaying(false)}
-        onEnded={() => {
-          if (!loopMusic) setIsMusicPlaying(false);
-        }}
-      />
 
       {/* ---------- CABECERA FIJA ---------- */}
       <header className="sticky top-0 z-40 border-b border-slate-800 bg-slate-950/95 backdrop-blur pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
@@ -2035,22 +2128,6 @@ export default function App() {
                 </button>
               )}
 
-              {isMusicPlaying && (
-                <button
-                  type="button"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    handleToggleMusic();
-                  }}
-                  onPointerDown={(event) => event.stopPropagation()}
-                  aria-label="Pausar música"
-                  title="Música reproduciéndose (clic para pausar)"
-                  className="h-9 px-2.5 text-xs font-semibold rounded-lg border bg-amber-500/15 text-amber-300 border-amber-500/40 hover:bg-amber-500/25 transition-colors whitespace-nowrap shrink-0 flex items-center justify-center gap-1.5"
-                >
-                  <Volume2 className="w-3.5 h-3.5 text-amber-400 animate-pulse shrink-0" />
-                  <span>Pausar</span>
-                </button>
-              )}
             </div>
           </div>
 
@@ -2073,22 +2150,6 @@ export default function App() {
                 aria-label="Permisos"
               >
                 <Shield className="w-3.5 h-3.5" />
-              </button>
-            )}
-
-            {isMusicPlaying && (
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  handleToggleMusic();
-                }}
-                onPointerDown={(event) => event.stopPropagation()}
-                aria-label="Pausar música"
-                title="Música reproduciéndose (clic para pausar)"
-                className="h-9 w-9 rounded-lg border bg-amber-500/15 text-amber-300 border-amber-500/40 flex items-center justify-center shrink-0"
-              >
-                <Volume2 className="w-3.5 h-3.5 text-amber-400 animate-pulse" />
               </button>
             )}
 
@@ -2895,311 +2956,28 @@ export default function App() {
             <div className="text-center space-y-2">
               <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs"><Sparkles className="w-3.5 h-3.5 shrink-0" /> Opciones fijas, sin consultas libres</div>
               <h1 className="text-xl sm:text-3xl font-extrabold text-white break-words">Herramientas e IA de {syndicate.name}</h1>
-              <p className="text-sm text-slate-400">Calculador de apuestas, estadísticas oficiales y música de la peña.</p>
-            </div>
-
-            {/* OPCIÓN DE MÚSICA DE FONDO (IA Y HERRAMIENTAS) */}
-            <div className="min-w-0 overflow-hidden bg-gradient-to-br from-slate-950 via-slate-900 to-amber-950/25 border border-amber-500/30 rounded-2xl p-3.5 sm:p-6 shadow-xl space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
-                <div className="flex items-start sm:items-center gap-3 min-w-0">
-                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center border shrink-0 transition-all ${
-                    isMusicPlaying
-                      ? 'bg-amber-500/20 border-amber-500/40 text-amber-300 shadow-lg shadow-amber-500/20'
-                      : 'bg-slate-800 border-slate-700 text-slate-400'
-                  }`}>
-                    <Music className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <h2 className="text-base font-bold text-white">Música de fondo de la peña</h2>
-                      <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full border ${
-                        isMusicPlaying
-                          ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                          : 'bg-slate-800 border-slate-700 text-slate-400'
-                      }`}>
-                        {isMusicPlaying ? '● En reproducción' : '○ Pausada'}
-                      </span>
-                    </div>
-                    <p className="text-xs text-slate-400 mt-0.5">
-                      No suena al iniciar la app. Actívala cuando quieras y sonará de fondo mientras usas la peña.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0 self-start sm:self-center">
-                  <button
-                    type="button"
-                    onClick={handleToggleMusic}
-                    className={`px-4 py-2 text-xs font-bold rounded-xl flex items-center gap-2 shadow-md transition-all ${
-                      isMusicPlaying
-                        ? 'bg-rose-500/15 text-rose-300 border border-rose-500/40 hover:bg-rose-500/25'
-                        : 'bg-gradient-to-r from-amber-400 to-amber-500 text-slate-950 hover:from-amber-300 hover:to-amber-400'
-                    }`}
-                  >
-                    {isMusicPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4 fill-current" />}
-                    <span>{isMusicPlaying ? 'Pausar música' : 'Reproducir música'}</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* CANCIÓN ACTUAL Y SELECTOR DEL MÓVIL */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 min-w-0">
-                <div className="min-w-0 bg-slate-900/90 border border-slate-800 rounded-xl p-3.5 space-y-1.5">
-                  <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Canción activa</div>
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center shrink-0 text-amber-400">
-                      {isMusicPlaying ? <Volume2 className="w-4 h-4 animate-pulse" /> : <VolumeX className="w-4 h-4 text-slate-500" />}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-sm font-semibold text-white truncate" title={currentTrack.name}>
-                        {currentTrack.name}
-                      </div>
-                      <div className="text-[11px] text-amber-400/90">
-                        {currentTrack.isCustom ? 'Canción seleccionada de tu móvil' : 'Canción oficial de la peña (por defecto)'}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="min-w-0 bg-slate-900/90 border border-slate-800 rounded-xl p-3.5 flex flex-col justify-between gap-2">
-                  <div className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Canciones del móvil</div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => customMusicInputRef.current?.click()}
-                      className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center gap-1.5 transition-colors"
-                      title="Seleccionar cualquier archivo de audio de tu teléfono"
-                    >
-                      <Upload className="w-3.5 h-3.5 text-amber-400" />
-                      <span>Elegir canción del móvil</span>
-                    </button>
-
-                    {currentTrack.isCustom && (
-                      <button
-                        type="button"
-                        onClick={handleRestoreDefaultMusic}
-                        className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30 flex items-center gap-1.5 transition-colors"
-                        title="Restablecer la canción por defecto de la peña"
-                      >
-                        <RotateCcw className="w-3.5 h-3.5" />
-                        <span>Restablecer por defecto</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* CONTROLES ADICIONALES: VOLUMEN Y BUCLE */}
-              <div className="flex flex-wrap items-center justify-between gap-4 pt-1 text-xs">
-                <div className="flex items-center gap-2.5">
-                  <Volume1 className="w-4 h-4 text-slate-400" />
-                  <span className="text-[11px] text-slate-400">Volumen:</span>
-                  <input
-                    type="range"
-                    min="0"
-                    max="1"
-                    step="0.05"
-                    value={musicVolume}
-                    onChange={(e) => handleVolumeChange(Number(e.target.value))}
-                    className="w-24 sm:w-32 accent-amber-400 cursor-pointer"
-                  />
-                  <span className="text-[11px] tabular-nums text-slate-400 w-8">{Math.round(musicVolume * 100)}%</span>
-                </div>
-
-                <label className="flex items-center gap-2 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={loopMusic}
-                    onChange={(e) => setLoopMusic(e.target.checked)}
-                    className="rounded border-slate-700 bg-slate-900 text-amber-500 focus:ring-0 cursor-pointer"
-                  />
-                  <span className="text-[11px] text-slate-300">Repetir en bucle</span>
-                </label>
-              </div>
-            </div>
-            {/* SELECTOR DE RANGO DE FECHAS PARA NÚMEROS FRECUENTES Y APUESTAS */}
-            <div className="min-w-0 overflow-hidden bg-slate-950/70 border border-slate-800 rounded-2xl p-3.5 sm:p-5 space-y-4 shadow-xl">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800 pb-3">
-                <div className="min-w-0">
-                  <h3 className="text-base font-bold text-white flex items-center gap-2">
-                    <Calendar className="w-4 h-4 text-amber-400 shrink-0" />
-                    <span className="break-words">Rango de fechas para estadísticas de números</span>
-                  </h3>
-                  <p className="text-xs text-slate-400">
-                    Elige el periodo para analizar qué bolas y reintegros han salido más veces en los sorteos oficiales de La Primitiva.
-                  </p>
-                </div>
-                {officialStats && (
-                  <span className="text-[11px] font-semibold text-emerald-400 bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-1 rounded-full shrink-0 self-start sm:self-center">
-                    {isLoadingStats ? 'Cargando datos...' : `${officialStats.totalDraws} sorteos analizados`}
-                  </span>
-                )}
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs min-w-0">
-                <div className="min-w-0">
-                  <label className="text-[11px] font-medium text-slate-300 block mb-1">Desde fecha:</label>
-                  <input
-                    type="date"
-                    value={statsFromDate}
-                    onChange={(e) => {
-                      setStatsFromDate(e.target.value);
-                      if (e.target.value && statsToDate) {
-                        void loadOfficialStatsRange(e.target.value, statsToDate);
-                      }
-                    }}
-                    className="w-full min-w-0 max-w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white font-medium focus:border-amber-400"
-                  />
-                </div>
-                <div className="min-w-0">
-                  <label className="text-[11px] font-medium text-slate-300 block mb-1">Hasta fecha:</label>
-                  <input
-                    type="date"
-                    value={statsToDate}
-                    onChange={(e) => {
-                      setStatsToDate(e.target.value);
-                      if (statsFromDate && e.target.value) {
-                        void loadOfficialStatsRange(statsFromDate, e.target.value);
-                      }
-                    }}
-                    className="w-full min-w-0 max-w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white font-medium focus:border-amber-400"
-                  />
-                </div>
-                <div className="sm:col-span-2 flex flex-col justify-end">
-                  <div className="text-[11px] font-medium text-slate-400 mb-1">Periodos rápidos:</div>
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const d = new Date();
-                        d.setFullYear(d.getFullYear() - 1);
-                        const from = d.toISOString().slice(0, 10);
-                        const to = todayISO();
-                        setStatsFromDate(from);
-                        setStatsToDate(to);
-                        void loadOfficialStatsRange(from, to, true);
-                      }}
-                      className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 font-semibold text-[11px]"
-                    >
-                      Últimos 12 meses
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const d = new Date();
-                        d.setMonth(d.getMonth() - 6);
-                        const from = d.toISOString().slice(0, 10);
-                        const to = todayISO();
-                        setStatsFromDate(from);
-                        setStatsToDate(to);
-                        void loadOfficialStatsRange(from, to, true);
-                      }}
-                      className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 font-semibold text-[11px]"
-                    >
-                      Últimos 6 meses
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const from = '2026-01-01';
-                        const to = todayISO();
-                        setStatsFromDate(from);
-                        setStatsToDate(to);
-                        void loadOfficialStatsRange(from, to, true);
-                      }}
-                      className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 font-semibold text-[11px]"
-                    >
-                      Año 2026
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const from = '2024-01-01';
-                        const to = todayISO();
-                        setStatsFromDate(from);
-                        setStatsToDate(to);
-                        void loadOfficialStatsRange(from, to, true);
-                      }}
-                      className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 font-semibold text-[11px]"
-                    >
-                      Todo el histórico
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* BOLAS MÁS FRECUENTES EN EL RANGO SELECCIONADO */}
-              {officialStats && officialStats.totalDraws > 0 && (
-                <div className="bg-slate-900/90 rounded-xl p-4 border border-slate-800/80 space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                      Top 12 números más salidos ({formatDateShort(officialStats.fromDate)} – {formatDateShort(officialStats.toDate)})
-                    </div>
-                    <div className="text-[11px] text-slate-400">
-                      Reintegro #1: <strong className="text-emerald-400 font-bold">R{[...officialStats.reintegroCounts.entries()].sort((a,b)=>b[1]-a[1])[0]?.[0] ?? 0}</strong>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    {[...officialStats.numberCounts.entries()]
-                      .sort((a, b) => b[1] - a[1] || a[0] - b[0])
-                      .slice(0, 12)
-                      .map(([num, count], rank) => (
-                        <div key={num} className="flex flex-col items-center bg-slate-950 border border-slate-800 rounded-xl px-2 py-1.5">
-                          <span className="w-8 h-8 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 font-black text-xs flex items-center justify-center shadow-md">
-                            {String(num).padStart(2, '0')}
-                          </span>
-                          <span className="text-[10px] text-amber-300 font-bold mt-1 tabular-nums">
-                            {count} veces
-                          </span>
-                          <span className="text-[9px] text-slate-500">
-                            #{rank + 1}
-                          </span>
-                        </div>
-                      ))}
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
-                    <button
-                      type="button"
-                      onClick={() => void handleShowFrequentNumbers()}
-                      className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center gap-1.5"
-                    >
-                      Copiar estadística completa (WhatsApp)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openBetCalculator('hot')}
-                      className="px-3.5 py-1.5 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg shadow-md flex items-center gap-1.5"
-                    >
-                      <Trophy className="w-3.5 h-3.5" />
-                      Calcular apuestas con estos números
-                    </button>
-                  </div>
-                </div>
-              )}
+              <p className="text-sm text-slate-400">Estrategias ordenadas de mayor a menor probabilidad matemática y estadísticas oficiales.</p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <button
-                onClick={() => openBetCalculator('hot')}
+                onClick={() => openBetCalculator('reduced')}
                 disabled={isLoadingStats}
                 className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 disabled:opacity-60 rounded-xl p-4 text-left transition-colors space-y-1"
               >
-                <div className="text-sm font-semibold text-white">1. Calcula tu apuesta (1 a 8 apuestas)</div>
+                <div className="text-sm font-semibold text-white">1. Sistema Reducido de Peña (Cobertura Matemática)</div>
                 <div className="text-xs text-slate-400">
-                  Elige cuántas apuestas vas a hacer y calcula cada línea con los 6 números que más han salido en el periodo.
+                  Maximiza la probabilidad de premios de 3 y 4 aciertos cubriendo combinaciones clave con 1 a 8 apuestas reducidas.
                 </div>
               </button>
               <button
-                onClick={() => openBetCalculator('cold')}
+                onClick={() => openBetCalculator('gauss')}
                 disabled={isLoadingStats}
                 className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 disabled:opacity-60 rounded-xl p-4 text-left transition-colors space-y-1"
               >
-                <div className="text-sm font-semibold text-white">2. Estrategia de Números Fríos</div>
+                <div className="text-sm font-semibold text-white">2. Suma Óptima (Campana de Gauss: 115–185)</div>
                 <div className="text-xs text-slate-400">
-                  Calcula de 1 a 8 apuestas con los números que llevan más tiempo sin salir buscando la corrección hacia la media.
+                  Más del 70% de los sorteos suman entre 115 y 185. Genera apuestas dentro de la zona central de probabilidad.
                 </div>
               </button>
               <button
@@ -3209,7 +2987,47 @@ export default function App() {
               >
                 <div className="text-sm font-semibold text-white">3. Fórmula de Oro (3 Pares / 3 Impares)</div>
                 <div className="text-xs text-slate-400">
-                  Genera de 1 a 8 apuestas con los números más calientes respetando el equilibrio histórico 3 pares y 3 impares.
+                  Genera de 1 a 8 apuestas con los números más frecuentes respetando la simetría 3 pares y 3 impares (+65% de sorteos).
+                </div>
+              </button>
+              <button
+                onClick={() => openBetCalculator('highlow')}
+                disabled={isLoadingStats}
+                className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 disabled:opacity-60 rounded-xl p-4 text-left transition-colors space-y-1"
+              >
+                <div className="text-sm font-semibold text-white">4. Equilibrio Altos / Bajos y Decenas (3B + 3A)</div>
+                <div className="text-xs text-slate-400">
+                  Combina 3 bolas bajas (1–24) y 3 altas (25–49) repartidas en 4 o más decenas distintas (~63% de sorteos).
+                </div>
+              </button>
+              <button
+                onClick={() => openBetCalculator('hot')}
+                disabled={isLoadingStats}
+                className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 disabled:opacity-60 rounded-xl p-4 text-left transition-colors space-y-1"
+              >
+                <div className="text-sm font-semibold text-white">5. Calcula tu apuesta (Bolas Más Frecuentes)</div>
+                <div className="text-xs text-slate-400">
+                  Elige de 1 a 8 apuestas y calcula cada línea con los 6 números que más veces han salido en el periodo.
+                </div>
+              </button>
+              <button
+                onClick={() => openBetCalculator('cold')}
+                disabled={isLoadingStats}
+                className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 disabled:opacity-60 rounded-xl p-4 text-left transition-colors space-y-1"
+              >
+                <div className="text-sm font-semibold text-white">6. Estrategia de Números Fríos (Atrasados)</div>
+                <div className="text-xs text-slate-400">
+                  Calcula de 1 a 8 apuestas con las bolas que menos han salido en el periodo buscando la corrección hacia la media.
+                </div>
+              </button>
+              <button
+                onClick={() => openBetCalculator('antidates')}
+                disabled={isLoadingStats}
+                className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 disabled:opacity-60 rounded-xl p-4 text-left transition-colors space-y-1"
+              >
+                <div className="text-sm font-semibold text-white">7. Antifechas / Premios Menos Compartidos (32–49)</div>
+                <div className="text-xs text-slate-400">
+                  Prioriza bolas por encima del 31 para evitar combinaciones de cumpleaños (1–31) y repartir menos los premios.
                 </div>
               </button>
               <button
@@ -3217,17 +3035,27 @@ export default function App() {
                 disabled={isLoadingStats}
                 className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 disabled:opacity-60 rounded-xl p-4 text-left transition-colors space-y-1"
               >
-                <div className="text-sm font-semibold text-white">4. Estudio de Reintegros y Rentabilidad</div>
+                <div className="text-sm font-semibold text-white">8. Estudio de Reintegros y Rentabilidad (0–9)</div>
                 <div className="text-xs text-slate-400">
-                  Gráfica comparativa de reintegros en el periodo elegido para maximizar las semanas en que el boleto sale gratis.
+                  Gráfica comparativa de reintegros (10% de recuperar el boleto) para maximizar las semanas en que sale gratis.
+                </div>
+              </button>
+              <button
+                onClick={() => setShowStatsRangeModal(true)}
+                disabled={isLoadingStats}
+                className={`min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 disabled:opacity-60 rounded-xl p-4 text-left transition-colors space-y-1 ${!isAdmin ? 'sm:col-span-2' : ''}`}
+              >
+                <div className="text-sm font-semibold text-white">9. Rango de fechas para estadísticas de números</div>
+                <div className="text-xs text-slate-400">
+                  Periodo activo: {formatDateShort(statsFromDate)} al {formatDateShort(statsToDate)} ({officialStats?.totalDraws ?? 0} sorteos). Pulsa para cambiar fechas y ver el Top 12.
                 </div>
               </button>
               {isAdmin && (
                 <button
                   onClick={() => setShowFixedQueryModal(true)}
-                  className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 rounded-xl p-4 text-left transition-colors space-y-1 sm:col-span-2"
+                  className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 rounded-xl p-4 text-left transition-colors space-y-1"
                 >
-                  <div className="text-sm font-semibold text-white">5. Añadir consulta personalizada</div>
+                  <div className="text-sm font-semibold text-white">10. Añadir consulta personalizada</div>
                   <div className="text-xs text-slate-400">Añadir otra opción fija solo por el administrador. Se guarda para todos los socios.</div>
                 </button>
               )}
@@ -3960,50 +3788,84 @@ export default function App() {
       )}
 
       {showCalculateBetModal && (() => {
-        const strategyMeta = {
-          hot: {
-            title: 'Calcula tu Apuesta (Más Frecuentes)',
-            description: 'Cada apuesta selecciona estrictamente los 6 números que más veces han salido en el periodo elegido.',
+        const strategyMeta: Record<BetStrategy, {
+          title: string;
+          description: string;
+          ballClass: string;
+          accentText: string;
+        }> = {
+          reduced: {
+            title: '1. Sistema Reducido de Peña (Cobertura Matemática)',
+            description: 'Combina las bolas más repetidas del periodo mediante rueda reducida para maximizar los aciertos de 3 y 4 premios.',
             ballClass: 'from-amber-300 to-amber-500 text-slate-950',
             accentText: 'text-amber-300',
           },
+          gauss: {
+            title: '2. Suma Óptima (Campana de Gauss: 115–185)',
+            description: 'Más del 70% de los sorteos oficiales suman entre 115 y 185 puntos. Todas las líneas cumplen ese intervalo central.',
+            ballClass: 'from-violet-300 to-violet-500 text-slate-950',
+            accentText: 'text-violet-300',
+          },
+          balanced: {
+            title: '3. Fórmula de Oro (3 Pares / 3 Impares)',
+            description: 'Combina los números más frecuentes manteniendo exactamente 3 pares y 3 impares por línea (+65% de sorteos).',
+            ballClass: 'from-emerald-300 to-emerald-500 text-slate-950',
+            accentText: 'text-emerald-300',
+          },
+          highlow: {
+            title: '4. Equilibrio Altos / Bajos y Decenas (3B + 3A)',
+            description: 'Mezcla 3 bolas bajas (1–24) y 3 altas (25–49) repartidas en 4 o más decenas distintas (~63% de sorteos).',
+            ballClass: 'from-teal-300 to-teal-500 text-slate-950',
+            accentText: 'text-teal-300',
+          },
+          hot: {
+            title: '5. Calcula tu Apuesta (Más Frecuentes)',
+            description: 'Cada apuesta selecciona estrictamente los 6 números que más veces han salido en el periodo elegido.',
+            ballClass: 'from-orange-300 to-orange-500 text-slate-950',
+            accentText: 'text-orange-300',
+          },
           cold: {
-            title: 'Estrategia de Números Fríos (Atrasados)',
+            title: '6. Estrategia de Números Fríos (Atrasados)',
             description: 'Cada apuesta selecciona las 6 bolas que menos han salido en el periodo buscando la corrección hacia la media.',
             ballClass: 'from-sky-300 to-sky-500 text-slate-950',
             accentText: 'text-sky-300',
           },
-          balanced: {
-            title: 'Fórmula de Oro (3 Pares / 3 Impares)',
-            description: 'Combina los números más frecuentes manteniendo exactamente 3 pares y 3 impares por línea (+65% de sorteos históricos).',
-            ballClass: 'from-emerald-300 to-emerald-500 text-slate-950',
-            accentText: 'text-emerald-300',
+          antidates: {
+            title: '7. Antifechas / Premios Menos Compartidos (32–49)',
+            description: 'Prioriza bolas del 32 al 49 para evitar fechas de cumpleaños (1–31) y reducir los boletos premiados compartidos.',
+            ballClass: 'from-rose-300 to-rose-500 text-slate-950',
+            accentText: 'text-rose-300',
           },
-        }[calcBetStrategy];
+        };
+        const currentMeta = strategyMeta[calcBetStrategy];
         const { lines, reintegro } = computeBetsByStrategy(officialStats, calcBetCount, calcBetStrategy);
 
         return (
           <Modal
-            title={strategyMeta.title}
+            title={currentMeta.title}
             subtitle={`Rango: ${formatDateShort(statsFromDate)} al ${formatDateShort(statsToDate)}${officialStats ? ` · ${officialStats.totalDraws} sorteos` : ''}`}
             icon={<Trophy className="w-5 h-5 text-amber-400" />}
             onClose={() => setShowCalculateBetModal(false)}
             width="max-w-xl"
           >
             <div className="space-y-4">
-              {/* SELECTOR DE ESTRATEGIA */}
-              <div className="grid grid-cols-3 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800">
+              {/* SELECTOR DE ESTRATEGIA (ORDENADAS POR PROBABILIDAD) */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 bg-slate-950 p-1.5 rounded-xl border border-slate-800">
                 {([
-                  { id: 'hot', label: 'Más salidos', active: 'bg-amber-400 text-slate-950' },
-                  { id: 'cold', label: 'Números fríos', active: 'bg-sky-400 text-slate-950' },
-                  { id: 'balanced', label: '3 Pares / 3 Imp.', active: 'bg-emerald-400 text-slate-950' },
+                  { id: 'reduced', label: '1. Reducido', active: 'bg-amber-400 text-slate-950' },
+                  { id: 'gauss', label: '2. Suma 115–185', active: 'bg-violet-400 text-slate-950' },
+                  { id: 'balanced', label: '3. 3P / 3I', active: 'bg-emerald-400 text-slate-950' },
+                  { id: 'highlow', label: '4. 3B / 3A', active: 'bg-teal-400 text-slate-950' },
+                  { id: 'hot', label: '5. Más salidos', active: 'bg-orange-400 text-slate-950' },
+                  { id: 'cold', label: '6. Fríos', active: 'bg-sky-400 text-slate-950' },
+                  { id: 'antidates', label: '7. Antifechas', active: 'bg-rose-400 text-slate-950' },
                 ] as const).map((tab) => (
                   <button
                     key={tab.id}
                     type="button"
                     onClick={() => setCalcBetStrategy(tab.id)}
-                    className={`py-2 px-2 rounded-lg text-xs font-bold transition-all ${
-                      calcBetStrategy === tab.id ? tab.active : 'text-slate-400 hover:text-white'
+                    className={`py-1.5 px-2 rounded-lg text-[11px] font-bold transition-all text-center ${
+                      calcBetStrategy === tab.id ? tab.active : 'text-slate-400 hover:text-white hover:bg-slate-900/70'
                     }`}
                   >
                     {tab.label}
@@ -4031,33 +3893,37 @@ export default function App() {
                     </button>
                   ))}
                 </div>
-                <p className="text-[11px] text-slate-400">{strategyMeta.description}</p>
+                <p className="text-[11px] text-slate-400">{currentMeta.description}</p>
               </div>
 
               <div className="space-y-3">
-                <div className="space-y-2.5 max-h-[42vh] overflow-y-auto pr-1">
-                  {lines.map((l) => (
-                    <div key={l.line} className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 space-y-2">
-                      <div className="flex items-center justify-between text-xs">
-                        <span className={`font-bold ${strategyMeta.accentText}`}>Apuesta #{l.line}</span>
-                        <span className="text-[11px] text-slate-400">
-                          {calcBetStrategy === 'balanced' ? '3 Pares · 3 Impares · ' : ''}1.00 €
-                        </span>
+                <div className="space-y-2.5 max-h-[40vh] overflow-y-auto pr-1">
+                  {lines.map((l) => {
+                    const lineSum = l.numbers.reduce((a, b) => a + b, 0);
+                    return (
+                      <div key={l.line} className="bg-slate-900/80 border border-slate-800 rounded-xl p-3 space-y-2">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className={`font-bold ${currentMeta.accentText}`}>Apuesta #{l.line}</span>
+                          <span className="text-[11px] text-slate-400 tabular-nums">
+                            Suma {lineSum}
+                            {calcBetStrategy === 'balanced' ? ' · 3P/3I' : calcBetStrategy === 'highlow' ? ' · 3B/3A' : ''} · 1.00 €
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {l.numbers.map((num) => (
+                            <div key={num} className="flex flex-col items-center">
+                              <span className={`w-8 h-8 rounded-full bg-gradient-to-b ${currentMeta.ballClass} font-black text-xs flex items-center justify-center shadow-md`}>
+                                {String(num).padStart(2, '0')}
+                              </span>
+                              <span className="text-[10px] text-slate-400 mt-0.5 tabular-nums">
+                                {officialStats?.numberCounts.get(num) ?? 0}v{calcBetStrategy === 'balanced' ? (num % 2 === 0 ? ' · P' : ' · I') : ''}
+                              </span>
+                            </div>
+                          ))}
+                        </div>
                       </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        {l.numbers.map((num) => (
-                          <div key={num} className="flex flex-col items-center">
-                            <span className={`w-8 h-8 rounded-full bg-gradient-to-b ${strategyMeta.ballClass} font-black text-xs flex items-center justify-center shadow-md`}>
-                              {String(num).padStart(2, '0')}
-                            </span>
-                            <span className="text-[10px] text-slate-400 mt-0.5 tabular-nums">
-                              {officialStats?.numberCounts.get(num) ?? 0}v{calcBetStrategy === 'balanced' ? (num % 2 === 0 ? ' · P' : ' · I') : ''}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
 
                 <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-3 flex items-center justify-between text-xs">
@@ -4265,31 +4131,175 @@ export default function App() {
         </Modal>
       )}
 
-      {isMusicPlaying && (
-        <aside aria-label="Reproductor de música" className="fixed bottom-4 right-4 z-40 max-w-[calc(100vw-2rem)] flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-slate-900/95 border border-amber-500/40 shadow-2xl backdrop-blur text-xs text-amber-100 animate-fadeIn">
-          <div className="w-6 h-6 rounded-lg bg-amber-500/20 flex items-center justify-center shrink-0 text-amber-400">
-            <Volume2 className="w-3.5 h-3.5 animate-pulse" />
+      {showStatsRangeModal && (
+        <Modal
+          title="Rango de fechas para estadísticas de números"
+          subtitle={officialStats ? `${officialStats.totalDraws} sorteos analizados en el periodo` : 'Selecciona un periodo'}
+          icon={<Calendar className="w-5 h-5 text-amber-400" />}
+          onClose={() => setShowStatsRangeModal(false)}
+          width="max-w-2xl"
+        >
+          <div className="space-y-4">
+            <p className="text-xs text-slate-400">
+              Elige el periodo para analizar qué bolas y reintegros han salido más veces en los sorteos oficiales de La Primitiva.
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs min-w-0">
+              <div className="min-w-0">
+                <label className="text-[11px] font-medium text-slate-300 block mb-1">Desde fecha:</label>
+                <input
+                  type="date"
+                  value={statsFromDate}
+                  onChange={(e) => {
+                    setStatsFromDate(e.target.value);
+                    if (e.target.value && statsToDate) {
+                      void loadOfficialStatsRange(e.target.value, statsToDate);
+                    }
+                  }}
+                  className="w-full min-w-0 max-w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white font-medium focus:border-amber-400"
+                />
+              </div>
+              <div className="min-w-0">
+                <label className="text-[11px] font-medium text-slate-300 block mb-1">Hasta fecha:</label>
+                <input
+                  type="date"
+                  value={statsToDate}
+                  onChange={(e) => {
+                    setStatsToDate(e.target.value);
+                    if (statsFromDate && e.target.value) {
+                      void loadOfficialStatsRange(statsFromDate, e.target.value);
+                    }
+                  }}
+                  className="w-full min-w-0 max-w-full bg-slate-900 border border-slate-700 rounded-xl px-3 py-2 text-white font-medium focus:border-amber-400"
+                />
+              </div>
+              <div className="sm:col-span-2 flex flex-col justify-end">
+                <div className="text-[11px] font-medium text-slate-400 mb-1">Periodos rápidos:</div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const d = new Date();
+                      d.setFullYear(d.getFullYear() - 1);
+                      const from = d.toISOString().slice(0, 10);
+                      const to = todayISO();
+                      setStatsFromDate(from);
+                      setStatsToDate(to);
+                      void loadOfficialStatsRange(from, to, true);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 font-semibold text-[11px]"
+                  >
+                    Últimos 12 meses
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const d = new Date();
+                      d.setMonth(d.getMonth() - 6);
+                      const from = d.toISOString().slice(0, 10);
+                      const to = todayISO();
+                      setStatsFromDate(from);
+                      setStatsToDate(to);
+                      void loadOfficialStatsRange(from, to, true);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 font-semibold text-[11px]"
+                  >
+                    Últimos 6 meses
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const from = '2026-01-01';
+                      const to = todayISO();
+                      setStatsFromDate(from);
+                      setStatsToDate(to);
+                      void loadOfficialStatsRange(from, to, true);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 font-semibold text-[11px]"
+                  >
+                    Año 2026
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const from = '2024-01-01';
+                      const to = todayISO();
+                      setStatsFromDate(from);
+                      setStatsToDate(to);
+                      void loadOfficialStatsRange(from, to, true);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-slate-300 border border-slate-800 font-semibold text-[11px]"
+                  >
+                    Todo el histórico
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {officialStats && officialStats.totalDraws > 0 && (
+              <div className="bg-slate-900/90 rounded-xl p-4 border border-slate-800/80 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-bold text-amber-300 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                    Top 12 números más salidos ({formatDateShort(officialStats.fromDate)} – {formatDateShort(officialStats.toDate)})
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    Reintegro #1: <strong className="text-emerald-400 font-bold">R{[...officialStats.reintegroCounts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0}</strong>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {[...officialStats.numberCounts.entries()]
+                    .sort((a, b) => b[1] - a[1] || a[0] - b[0])
+                    .slice(0, 12)
+                    .map(([num, count], rank) => (
+                      <div key={num} className="flex flex-col items-center bg-slate-950 border border-slate-800 rounded-xl px-2 py-1.5">
+                        <span className="w-8 h-8 rounded-full bg-gradient-to-b from-amber-300 to-amber-500 text-slate-950 font-black text-xs flex items-center justify-center shadow-md">
+                          {String(num).padStart(2, '0')}
+                        </span>
+                        <span className="text-[10px] text-amber-300 font-bold mt-1 tabular-nums">
+                          {count} veces
+                        </span>
+                        <span className="text-[9px] text-slate-500">
+                          #{rank + 1}
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleShowFrequentNumbers()}
+                  className="px-3 py-2 text-xs font-semibold rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 flex items-center gap-1.5"
+                >
+                  Copiar estadística (WhatsApp)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowStatsRangeModal(false);
+                    openBetCalculator('reduced');
+                  }}
+                  className="px-3.5 py-2 text-xs font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-md flex items-center gap-1.5"
+                >
+                  <Trophy className="w-3.5 h-3.5" />
+                  Calcular apuestas
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowStatsRangeModal(false)}
+                className="ml-auto px-4 py-2 text-xs font-medium text-slate-300 bg-slate-900 hover:bg-slate-800 rounded-xl border border-slate-800"
+              >
+                Cerrar
+              </button>
+            </div>
           </div>
-          <div className="min-w-0 max-w-[150px] sm:max-w-[200px]">
-            <div className="text-[11px] font-semibold text-white truncate" title={currentTrack.name}>{currentTrack.name}</div>
-            <div className="text-[10px] text-amber-300/80">Sonando de fondo</div>
-          </div>
-          <button
-            type="button"
-            onClick={handleToggleMusic}
-            className="px-2.5 py-1 bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 rounded-lg font-semibold text-[11px] shrink-0 transition-colors"
-          >
-            Pausar
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('ai')}
-            className="text-slate-400 hover:text-white text-[11px] underline shrink-0"
-            title="Ir a las opciones de música en IA"
-          >
-            Ajustes
-          </button>
-        </aside>
+        </Modal>
       )}
 
       <PwaInstallPrompt />
