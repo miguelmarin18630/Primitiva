@@ -3250,16 +3250,8 @@ export default function App() {
               </div>
             )}
 
-            <div className="min-w-0 overflow-hidden bg-slate-950/80 border border-slate-800 rounded-2xl p-3.5 sm:p-5 space-y-3 shadow-xl">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-semibold text-white">Opciones fijas añadidas</h2>
-                  <p className="text-xs text-slate-400">Creadas por el administrador y disponibles para todos los socios.</p>
-                </div>
-              </div>
-              {syndicate.fixedQueries.length === 0 ? (
-                <p className="text-xs text-slate-500">Todavía no hay opciones adicionales.</p>
-              ) : (
+            {syndicate.fixedQueries.length > 0 && (
+              <div className="min-w-0 overflow-hidden bg-slate-950/80 border border-slate-800 rounded-2xl p-3.5 sm:p-5 shadow-xl">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {syndicate.fixedQueries.map((query) => (
                     <div key={query.id} className="bg-slate-900/70 border border-slate-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
@@ -3276,8 +3268,8 @@ export default function App() {
                     </div>
                   ))}
                 </div>
-              )}
-            </div>
+              </div>
+            )}
           </div>
         )}
       </main>
