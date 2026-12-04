@@ -1,10 +1,19 @@
 /**
  * Recuperación de las combinaciones oficiales de La Primitiva.
  *
- * La fuente es histórica y pública: https://www.laprimitiva.info/historico/
- * No se usa la api de loteriasyapuestas.es porque devuelve 403 a las peticiones
- * del servidor. Este módulo no depende del DOM para poder ejecutarse también en
- * el scheduled handler del Worker de Cloudflare.
+ * Fuente principal: el servicio público de Loterías y Apuestas del Estado
+ * (loteriasyapuestas.es/servicios/buscadorSorteos). Devuelve JSON con la
+ * combinación, el complementario, el reintegro y el Joker, y responde desde la
+ * red de Cloudflare (es la fuente que usa el Worker en producción).
+ *
+ * Fuente de respaldo: https://www.laprimitiva.info/historico/ (HTML histórico).
+ * Se usa cuando SELAE no responde, por ejemplo en el servidor local, porque
+ * SELAE bloquea muchas IPs domésticas con un 403 de Akamai. A la inversa,
+ * laprimitiva.info devuelve HTTP 525 a las peticiones que salen de Cloudflare,
+ * así que las dos fuentes se complementan: SELAE en la nube, laprimitiva en casa.
+ *
+ * Este módulo no depende del DOM para poder ejecutarse también en el scheduled
+ * handler del Worker de Cloudflare.
  */
 
 import type { SyndicateData, WinningCombination } from '../data/initialSyndicateData.ts';
@@ -62,39 +71,164 @@ export function parsePrimitivaResults(html: string, year: number): Map<string, W
   return results;
 }
 
-/** Indica si existe algún sorteo ya celebrado (fecha pasada o de hoy desde las 22:00 en Madrid) sin combinación oficial. */
-export function hasDueDrawsWithoutOfficial(syndicate: SyndicateData, now = new Date()): boolean {
+// ---------- SELAE: fuente oficial en JSON ----------
+
+const SELAE_RESULTS_URL = 'https://www.loteriasyapuestas.es/servicios/buscadorSorteos';
+// SELAE devuelve 403 a peticiones sin aspecto de navegador.
+const SELAE_HEADERS: Record<string, string> = {
+  accept: 'application/json, text/plain, */*',
+  'accept-language': 'es-ES,es;q=0.9,en;q=0.8',
+  referer: 'https://www.loteriasyapuestas.es/es/resultados/primitiva',
+  'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+};
+
+const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Convierte "07 - 20 - 28 - 32 - 41 - 42 C(22) R(1)" en una combinación. */
+export function parseSelaeCombination(value: string, joker?: string): WinningCombination | undefined {
+  const match = value.match(
+    /(\d{1,2})\s*-\s*(\d{1,2})\s*-\s*(\d{1,2})\s*-\s*(\d{1,2})\s*-\s*(\d{1,2})\s*-\s*(\d{1,2})\s*C\(\s*(\d{1,2})\s*\)\s*R\(\s*(\d)\s*\)/i,
+  );
+  if (!match) return undefined;
+  const combination: WinningCombination = {
+    numbers: match.slice(1, 7).map(Number).sort((a, b) => a - b),
+    complementario: Number(match[7]),
+    reintegro: Number(match[8]),
+    joker: joker && /^\d{1,9}$/.test(joker) ? joker : undefined,
+  };
+  return isValidWinningCombination(combination) ? combination : undefined;
+}
+
+function dateKeyToUtc(dateKey: string): number {
+  const [year, month, day] = dateKey.split('-').map(Number);
+  return Date.UTC(year, month - 1, day);
+}
+
+function utcToDateKey(ms: number): string {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+/**
+ * SELAE devuelve como máximo ~115 sorteos por consulta. Se pide en tramos de
+ * 180 días (unas 78 combinaciones) para no perder resultados por el principio.
+ */
+function splitDateRange(fromDate: string, toDate: string, maxDays = 180): Array<[string, string]> {
+  const start = dateKeyToUtc(fromDate);
+  const end = dateKeyToUtc(toDate);
+  const days = Math.round((end - start) / 86_400_000) + 1;
+  const chunks: Array<[string, string]> = [];
+  for (let offset = 0; offset < days; offset += maxDays) {
+    const chunkStart = start + offset * 86_400_000;
+    const chunkEnd = Math.min(chunkStart + (maxDays - 1) * 86_400_000, end);
+    chunks.push([utcToDateKey(chunkStart), utcToDateKey(chunkEnd)]);
+  }
+  return chunks;
+}
+
+/** Descarga un rango del servicio oficial. `complete` indica si todos los tramos respondieron. */
+async function fetchSelaeRange(fromDate: string, toDate: string): Promise<{ results: Map<string, WinningCombination>; complete: boolean }> {
+  const results = new Map<string, WinningCombination>();
+  const chunks = splitDateRange(fromDate, toDate);
+
+  const responses = await Promise.allSettled(
+    chunks.map(async ([from, to]) => {
+      const url = `${SELAE_RESULTS_URL}?game_id=LAPR&fechaInicioInclusiva=${from.replace(/-/g, '')}&fechaFinInclusiva=${to.replace(/-/g, '')}`;
+      const response = await fetch(url, { headers: SELAE_HEADERS, cache: 'no-store' });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data: unknown = await response.json();
+      // SELAE responde {} cuando el tramo no tiene sorteos (p. ej. un viernes).
+      if (data && typeof data === 'object') return Array.isArray(data) ? data : [];
+      throw new Error('Respuesta inesperada de SELAE.');
+    }),
+  );
+
+  let complete = true;
+  responses.forEach((item, index) => {
+    if (item.status === 'rejected') {
+      complete = false;
+      console.error(`No se pudo consultar SELAE (${chunks[index][0]}..${chunks[index][1]}):`, item.reason);
+      return;
+    }
+    for (const raw of item.value) {
+      const draw = raw as {
+        fecha_sorteo?: unknown;
+        combinacion?: unknown;
+        joker?: { combinacion?: unknown } | null;
+      };
+      const date = typeof draw.fecha_sorteo === 'string' ? draw.fecha_sorteo.slice(0, 10) : '';
+      if (!DATE_KEY.test(date) || typeof draw.combinacion !== 'string') continue;
+      const joker = draw.joker && typeof draw.joker.combinacion === 'string' ? draw.joker.combinacion : undefined;
+      const combination = parseSelaeCombination(draw.combinacion, joker);
+      if (combination) results.set(date, combination);
+    }
+  });
+
+  return { results, complete };
+}
+
+/** Descarga el histórico en HTML de laprimitiva.info (respaldo fuera de Cloudflare). */
+async function fetchPrimitivaRange(fromDate: string, toDate: string): Promise<Map<string, WinningCombination>> {
+  const startYear = Math.max(1985, parseInt(fromDate.slice(0, 4), 10) || 2025);
+  const endYear = Math.min(2030, parseInt(toDate.slice(0, 4), 10) || 2026);
+  const years: number[] = [];
+  for (let year = Math.min(startYear, endYear); year <= Math.max(startYear, endYear); year += 1) {
+    years.push(year);
+  }
+
+  const merged = new Map<string, WinningCombination>();
+  const responses = await Promise.allSettled(
+    years.map(async (year) => {
+      const response = await fetch(`${resultsUrlForYear(year)}?_ts=${Date.now()}`, {
+        headers: { 'user-agent': SELAE_HEADERS['user-agent'] },
+        cache: 'no-store',
+      });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      return { year, html: await response.text() };
+    }),
+  );
+
+  for (const item of responses) {
+    if (item.status !== 'fulfilled') {
+      console.error('No se pudo recuperar el histórico de laprimitiva.info:', item.reason);
+      continue;
+    }
+    for (const [date, combination] of parsePrimitivaResults(item.value.html, item.value.year)) {
+      merged.set(date, combination);
+    }
+  }
+  return merged;
+}
+
+/** Rango oficial sin caché: SELAE primero y, si no responde, el histórico HTML. */
+async function fetchOfficialRange(fromDate: string, toDate: string): Promise<Map<string, WinningCombination>> {
+  const selae = await fetchSelaeRange(fromDate, toDate);
+  if (selae.complete) return selae.results;
+  const fallback = await fetchPrimitivaRange(fromDate, toDate);
+  // Si SELAE respondió en algunos tramos, sus datos tienen prioridad.
+  return new Map([...fallback, ...selae.results]);
+}
+
+/** Sorteos ya celebrados (fecha pasada o de hoy desde las 22:00 en Madrid) sin combinación oficial. */
+export function dueDrawsWithoutOfficial(syndicate: SyndicateData, now = new Date()): SyndicateData['draws'] {
   const { dateKey, hour } = madridDateTime(now);
-  return syndicate.draws.some(
+  return syndicate.draws.filter(
     (draw) => !draw.officialCombination && (draw.date < dateKey || (draw.date === dateKey && hour >= 22)),
   );
 }
 
-/** Descarga los años que tienen algún boleto pendiente de combinación oficial. */
-export async function fetchOfficialResults(syndicate: SyndicateData): Promise<Map<string, WinningCombination>> {
-  const years = [...new Set(
-    syndicate.draws
-      .filter((draw) => !draw.officialCombination)
-      .map((draw) => draw.date.slice(0, 4))
-      .filter((year) => /^\d{4}$/.test(year)),
-  )].sort();
+export function hasDueDrawsWithoutOfficial(syndicate: SyndicateData, now = new Date()): boolean {
+  return dueDrawsWithoutOfficial(syndicate, now).length > 0;
+}
 
-  const merged = new Map<string, WinningCombination>();
-  for (const year of years) {
-    try {
-      const url = `${resultsUrlForYear(Number(year))}?_ts=${Date.now()}`;
-      const response = await fetch(url, { cache: 'no-store' });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const html = await response.text();
-      for (const [date, combination] of parsePrimitivaResults(html, Number(year))) {
-        merged.set(date, combination);
-      }
-    } catch (error) {
-      // Un año caído no debe impedir rellenar los demás.
-      console.error(`No se pudo recuperar el histórico de ${year}:`, error);
-    }
-  }
-  return merged;
+/** Descarga las combinaciones oficiales de los sorteos que aún no la tienen. */
+export async function fetchOfficialResults(syndicate: SyndicateData): Promise<Map<string, WinningCombination>> {
+  const pendingDates = syndicate.draws
+    .filter((draw) => !draw.officialCombination && DATE_KEY.test(draw.date))
+    .map((draw) => draw.date)
+    .sort();
+
+  if (pendingDates.length === 0) return new Map();
+  return fetchOfficialRange(pendingDates[0], pendingDates[pendingDates.length - 1]);
 }
 
 /** Rellena sólo las combinaciones oficiales que faltan; nunca toca nuestra apuesta. */
@@ -138,10 +272,11 @@ const historyCache = new Map<string, { expiresAt: number; data: OfficialHistoryL
 
 /** Descarga todos los sorteos oficiales de La Primitiva comprendidos entre fromDate y toDate. */
 export async function fetchOfficialHistoryRange(fromDate: string, toDate: string): Promise<OfficialHistoryLastYear> {
-  const cleanFrom = fromDate <= toDate ? fromDate : toDate;
-  const cleanTo = fromDate <= toDate ? toDate : fromDate;
-  const startYear = Math.max(1985, parseInt(cleanFrom.slice(0, 4), 10) || 2025);
-  const endYear = Math.min(2030, parseInt(cleanTo.slice(0, 4), 10) || 2026);
+  const today = madridDateTime().dateKey;
+  const first = DATE_KEY.test(fromDate) ? fromDate : today;
+  const second = DATE_KEY.test(toDate) ? toDate : today;
+  const cleanFrom = first <= second ? first : second;
+  const cleanTo = first <= second ? second : first;
 
   const cacheKey = `${cleanFrom}_${cleanTo}`;
   const cached = historyCache.get(cacheKey);
@@ -149,33 +284,10 @@ export async function fetchOfficialHistoryRange(fromDate: string, toDate: string
     return cached.data;
   }
 
-  const years: number[] = [];
-  for (let y = Math.min(startYear, endYear); y <= Math.max(startYear, endYear); y++) {
-    years.push(y);
-  }
+  const results = await fetchOfficialRange(cleanFrom, cleanTo);
 
-  const merged = new Map<string, WinningCombination>();
-  const responses = await Promise.allSettled(
-    years.map(async (year) => {
-      const response = await fetch(resultsUrlForYear(year), { cache: 'no-store' });
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return { year, html: await response.text() };
-    }),
-  );
-
-  for (const item of responses) {
-    if (item.status !== 'fulfilled') {
-      console.error('No se pudo recuperar el histórico oficial:', item.reason);
-      continue;
-    }
-    for (const [date, combination] of parsePrimitivaResults(item.value.html, item.value.year)) {
-      if (date >= cleanFrom && date <= cleanTo) {
-        merged.set(date, combination);
-      }
-    }
-  }
-
-  const draws = [...merged.entries()]
+  const draws = [...results.entries()]
+    .filter(([date]) => date >= cleanFrom && date <= cleanTo)
     .sort((a, b) => b[0].localeCompare(a[0]))
     .map(([date, combination]) => ({ date, combination }));
 

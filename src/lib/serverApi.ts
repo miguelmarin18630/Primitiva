@@ -7,6 +7,7 @@
 import { createInitialSyndicateData, type SyndicateData, type WinningCombination } from '../data/initialSyndicateData.ts';
 import { normalizeSyndicate } from './finance.ts';
 import {
+  dueDrawsWithoutOfficial,
   fetchOfficialHistoryLastYear,
   fetchOfficialHistoryRange,
   hasDueDrawsWithoutOfficial,
@@ -183,19 +184,20 @@ export function migrateStore(store: StoreData): { store: StoreData; changed: boo
 }
 
 /** Recupera las combinaciones oficiales que falten y actualiza el registro del intento. */
-export async function refreshResultsInStore(store: StoreData): Promise<{ store: StoreData; updated: number; dateKey: string }> {
+export async function refreshResultsInStore(store: StoreData): Promise<{ store: StoreData; updated: number; dateKey: string; pending: number }> {
   const dateKey = madridDateTime().dateKey;
   const result = await refreshOfficialResults(store.syndicate);
-  const allDueResolved = !hasDueDrawsWithoutOfficial(result.syndicate);
+  const pending = dueDrawsWithoutOfficial(result.syndicate).length;
   return {
     store: {
       ...store,
       syndicate: result.syndicate,
       lastResultsRefreshAt: Date.now(),
-      lastResultsRefresh: allDueResolved ? dateKey : store.lastResultsRefresh,
+      lastResultsRefresh: pending === 0 ? dateKey : store.lastResultsRefresh,
     },
     updated: result.updated,
     dateKey,
+    pending,
   };
 }
 
@@ -586,7 +588,7 @@ export async function handleApiRequest(req: ApiRequest, env: ApiEnvironment): Pr
     try {
       const refreshed = await refreshResultsInStore(store);
       await env.writeStore(refreshed.store);
-      return { status: 200, body: { success: true, updated: refreshed.updated, dateKey: refreshed.dateKey } };
+      return { status: 200, body: { success: true, updated: refreshed.updated, pending: refreshed.pending, dateKey: refreshed.dateKey } };
     } catch (error) {
       return { status: 500, body: { error: error instanceof Error ? error.message : 'No se pudieron recuperar los resultados.' } };
     }

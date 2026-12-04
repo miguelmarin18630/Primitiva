@@ -1232,11 +1232,14 @@ export default function App() {
       const response = await apiFetch('/api/results/refresh', { method: 'POST' }, authRef.current);
       const data = await response.json();
       await refresh();
+      const pending = Number(data.pending) || 0;
       showToast(
-        'success',
+        pending > 0 ? 'info' : 'success',
         data.updated
           ? `Se añadieron ${data.updated} combinaciones oficiales nuevas.`
-          : 'Todas las combinaciones oficiales ya estaban al día.',
+          : pending > 0
+            ? `No se pudo recuperar aún la combinación oficial de ${pending} sorteo(s). Se reintentará automáticamente.`
+            : 'Todas las combinaciones oficiales ya estaban al día.',
         'Resultados Actualizados',
       );
     } catch (error: any) {
@@ -1458,7 +1461,7 @@ export default function App() {
   const [officialStats, setOfficialStats] = useState<OfficialStats | null>(null);
   const [isLoadingStats, setIsLoadingStats] = useState(false);
 
-  /** Fallback local si el servidor o laprimitiva.info no responden. */
+  /** Fallback local si el servidor o las fuentes oficiales no responden. */
   const localStatsForRange = useCallback((from: string, to: string): OfficialStats => {
     const recentDraws = syndicate.draws.filter((draw) => draw.date >= from && draw.date <= to && draw.officialCombination);
     const numberCounts = new Map<number, number>();
