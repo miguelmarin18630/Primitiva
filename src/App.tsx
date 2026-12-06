@@ -25,8 +25,8 @@ import {
   apiFetch, AuthError, authenticateAdmin, authenticateSocio, changeAdminPin, clearAuth, loadAuth, saveAuth, type Auth,
 } from './lib/api';
 import {
-  applyAutomaticDrawPrize, betLinesCost, computeMonthlyData, computeTotals, drawBetLines, formatDateShort,
-  isValidWinningCombination, money, monthNameFromKey, nextDrawIndex, normalizeBetLines,
+  applyAutomaticDrawPrize, betLinesCost, computeMonthlyData, computeTotals, drawBetLines, evaluateDrawPrize,
+  formatDateShort, isValidWinningCombination, money, monthNameFromKey, nextDrawIndex, normalizeBetLines,
   normalizeSyndicate, paidMembersInMonth, roundMoney, sanitizeTicketExtraction, todayISO,
   weekdayFromDate,
 } from './lib/finance';
@@ -34,6 +34,7 @@ import { useSyncedSyndicate } from './hooks/useSyncedSyndicate';
 import { CombinationComparison, Modal, StatCard, ToastStack, type Toast } from './components/ui';
 import { PwaInstallPrompt } from './components/PwaInstallPrompt';
 import { DrawCard } from './components/DrawCard';
+import { PrizeCelebrationModal } from './components/PrizeCelebrationModal';
 
 type Tab = 'resumen' | 'cuotas' | 'socios' | 'sorteos' | 'meses' | 'reparto' | 'ai';
 type BetStrategy = 'reduced' | 'gauss' | 'balanced' | 'highlow' | 'hot' | 'cold' | 'antidates';
@@ -49,6 +50,7 @@ const TABS: { id: Tab; label: string; short: string }[] = [
 ];
 
 const MAX_TICKET_BYTES = 16 * 1024 * 1024;
+const LAST_CELEBRATED_PRIZE_KEY = 'penya_last_celebrated_prize_v1';
 const emptyWinningForm = {
   n1: 1, n2: 2, n3: 3, n4: 4, n5: 5, n6: 6,
   complementario: 7, reintegro: 0, joker: '',
@@ -95,7 +97,7 @@ export default function App() {
   }, [showToast, updateAuth]);
 
   const getAuth = useCallback(() => authRef.current, []);
-  const { syndicate, permissions, isSyncing, lastSyncTime, serverError, commit, updatePermissions, refresh } = useSyncedSyndicate({ getAuth, onAuthError });
+  const { syndicate, permissions, isSyncing, hasSyncedFromServer, lastSyncTime, serverError, commit, updatePermissions, refresh } = useSyncedSyndicate({ getAuth, onAuthError });
 
   const isAdmin = auth?.role === 'admin';
   const canAddBets = isAdmin || permissions.sociosCanAddBets;
@@ -137,7 +139,9 @@ export default function App() {
   const [betLinesDraft, setBetLinesDraft] = useState<BetLine[]>([]);
   const [isRefreshingResults, setIsRefreshingResults] = useState(false);
   const [newDrawAlert, setNewDrawAlert] = useState<DrawRecord | null>(null);
+  const [celebrationDraw, setCelebrationDraw] = useState<DrawRecord | null>(null);
   const knownDrawIdsRef = useRef<Set<string> | null>(null);
+  const celebratedDrawIdRef = useRef<string | null>(null);
 
   const [winningForm, setWinningForm] = useState({ ...emptyWinningForm });
   const [editingPrizeInput, setEditingPrizeInput] = useState<string>('');
@@ -305,6 +309,54 @@ export default function App() {
     () => syndicate.draws.filter((draw) => draw.officialCombination).sort((a, b) => b.date.localeCompare(a.date) || b.index - a.index),
     [syndicate.draws],
   );
+
+  const celebratedCandidateDraws = useMemo(
+    () => officialDraws.filter((draw) => draw.prizeWon > 0 || evaluateDrawPrize(draw).variableCategories.length > 0),
+    [officialDraws],
+  );
+
+  /** Celebración festiva única por sorteo premiado: aparece sólo la primera vez que entra cada socio tras el premio. */
+  useEffect(() => {
+    if (!hasSyncedFromServer) return;
+    const latestWinning = celebratedCandidateDraws[0];
+    if (!latestWinning) return;
+    if (celebratedDrawIdRef.current === latestWinning.id) return;
+
+    let saved: { id?: string; date?: string } | null = null;
+    try {
+      const raw = localStorage.getItem(LAST_CELEBRATED_PRIZE_KEY);
+      if (raw) saved = JSON.parse(raw) as { id?: string; date?: string };
+    } catch {
+      saved = null;
+    }
+
+    const persistSeen = (draw: DrawRecord) => {
+      celebratedDrawIdRef.current = draw.id;
+      try {
+        localStorage.setItem(LAST_CELEBRATED_PRIZE_KEY, JSON.stringify({ id: draw.id, date: draw.date }));
+      } catch {
+        // Ignorar si el almacenamiento local no está disponible.
+      }
+    };
+
+    if (!saved?.id) {
+      // Primera apertura con esta función: celebra si el último sorteo celebrado tiene premio; si no, registra sin molestar.
+      const latestOfficial = officialDraws[0];
+      persistSeen(latestWinning);
+      if (latestOfficial && latestOfficial.id === latestWinning.id) {
+        setCelebrationDraw(latestWinning);
+      }
+      return;
+    }
+
+    const savedDate = typeof saved.date === 'string' ? saved.date : '';
+    if (latestWinning.id !== saved.id && latestWinning.date >= savedDate) {
+      persistSeen(latestWinning);
+      setCelebrationDraw(latestWinning);
+    } else {
+      celebratedDrawIdRef.current = latestWinning.id;
+    }
+  }, [hasSyncedFromServer, celebratedCandidateDraws, officialDraws]);
 
   /** Aviso en pantalla para todos los jugadores cuando aparece un boleto nuevo. */
   useEffect(() => {
@@ -4367,6 +4419,34 @@ export default function App() {
             </div>
           </div>
         </Modal>
+      )}
+
+      {celebrationDraw && (
+        <PrizeCelebrationModal
+          draw={celebrationDraw}
+          syndicateName={syndicate.name}
+          totalCaja={totals.totalCaja}
+          totalPremios={totals.totalPremios}
+          onClose={() => setCelebrationDraw(null)}
+          onViewDraw={() => {
+            setCelebrationDraw(null);
+            setActiveTab('sorteos');
+          }}
+          onShare={() => {
+            const evaluation = evaluateDrawPrize(celebrationDraw);
+            const prizeText = celebrationDraw.prizeWon > 0
+              ? money(celebrationDraw.prizeWon)
+              : (evaluation.variableCategories.join(', ') || 'Premio mayor');
+            const detail = evaluation.summary ? `\n✨ *Detalle:* ${evaluation.summary}` : '';
+            const text =
+              `🎉🏆 *¡PREMIO EN ${syndicate.name.toUpperCase()}!* 🏆🎉\n\n` +
+              `🎟️ *Sorteo #${celebrationDraw.index}:* ${celebrationDraw.dayOfWeek} ${celebrationDraw.displayDate}\n` +
+              `💰 *Premio ganado:* *+${prizeText}*${detail}\n` +
+              `🏦 *Caja actual:* ${money(totals.totalCaja)} (Premios acumulados: ${money(totals.totalPremios)})\n\n` +
+              `📲 Consulta la app en tiempo real aquí:\n${window.location.origin}`;
+            void copyToClipboard(text, '¡Copiado!', 'Mensaje de celebración copiado, listo para WhatsApp.');
+          }}
+        />
       )}
 
       <PwaInstallPrompt />
