@@ -1,6 +1,6 @@
 import { Camera, Edit2, ImageIcon, Sparkles, Trash2 } from 'lucide-react';
 import type { DrawRecord } from '../data/initialSyndicateData';
-import { drawBetLines, money } from '../lib/finance';
+import { drawBetLines, evaluateDrawPrize, money } from '../lib/finance';
 import { CombinationComparison } from './ui';
 
 interface DrawCardProps {
@@ -23,9 +23,12 @@ export function DrawCard({
   onViewTicket, onUploadTicket, onExtractFromTicket, onEditCombination, onDelete,
 }: DrawCardProps) {
   const bets = drawBetLines(draw);
+  const prizeEval = evaluateDrawPrize(draw);
+  const hasUnpricedVariablePrize = prizeEval.variableCategories.length > 0 && draw.prizeWon <= prizeEval.fixedPrize;
+  const hasPrize = draw.prizeWon > 0 || hasUnpricedVariablePrize;
   return (
     <div
-      className={`min-w-0 w-full overflow-hidden ${draw.prizeWon > 0 ? 'border-amber-500/40 bg-amber-950/10' : 'border-slate-800 bg-slate-900/60 hover:border-slate-700'} ${compact ? 'p-3.5 sm:p-4 rounded-xl' : 'p-3.5 sm:p-5 rounded-2xl'} border transition-colors flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3`}
+      className={`min-w-0 w-full overflow-hidden ${hasPrize ? 'border-amber-500/40 bg-amber-950/10' : 'border-slate-800 bg-slate-900/60 hover:border-slate-700'} ${compact ? 'p-3.5 sm:p-4 rounded-xl' : 'p-3.5 sm:p-5 rounded-2xl'} border transition-colors flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3`}
     >
       <div className="space-y-2 flex-1 min-w-0 w-full">
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs">
@@ -35,6 +38,11 @@ export function DrawCard({
           {draw.prizeWon > 0 && (
             <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-400 font-bold border border-amber-500/30">
               +{money(draw.prizeWon)}
+            </span>
+          )}
+          {hasUnpricedVariablePrize && (
+            <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/40">
+              ¡{prizeEval.variableCategories.join(', ')}!
             </span>
           )}
           {draw.status === 'pendiente' && (

@@ -25,7 +25,7 @@ import {
   apiFetch, AuthError, authenticateAdmin, authenticateSocio, changeAdminPin, clearAuth, loadAuth, saveAuth, type Auth,
 } from './lib/api';
 import {
-  betLinesCost, computeMonthlyData, computeTotals, drawBetLines, formatDateShort,
+  applyAutomaticDrawPrize, betLinesCost, computeMonthlyData, computeTotals, drawBetLines, formatDateShort,
   isValidWinningCombination, money, monthNameFromKey, nextDrawIndex, normalizeBetLines,
   normalizeSyndicate, paidMembersInMonth, roundMoney, sanitizeTicketExtraction, todayISO,
   weekdayFromDate,
@@ -140,6 +140,7 @@ export default function App() {
   const knownDrawIdsRef = useRef<Set<string> | null>(null);
 
   const [winningForm, setWinningForm] = useState({ ...emptyWinningForm });
+  const [editingPrizeInput, setEditingPrizeInput] = useState<string>('');
   const [drawMonthFilter, setDrawMonthFilter] = useState('all');
   const [onlyPrizesFilter, setOnlyPrizesFilter] = useState(false);
 
@@ -1090,6 +1091,7 @@ export default function App() {
   const handleOpenWinningModal = (draw: DrawRecord, kind: 'bet' | 'official' = 'bet', line = 1) => {
     setEditingWinningDraw(draw);
     setEditingCombinationKind(kind);
+    setEditingPrizeInput('');
     if (kind === 'bet') {
       const lines = drawBetLines(draw);
       const draft = lines.length ? lines : [{ line: 1, numbers: [1, 2, 3, 4, 5, 6] }];
@@ -1187,7 +1189,7 @@ export default function App() {
       const ok = await commit((prev) => ({
         ...prev,
         draws: prev.draws.map((draw) => (draw.id === editingWinningDraw.id
-          ? { ...draw, lines, betCost: betLinesCost(lines), winningCombination: undefined }
+          ? applyAutomaticDrawPrize({ ...draw, lines, betCost: betLinesCost(lines), winningCombination: undefined }, false)
           : draw)),
       }));
       if (!ok) {
@@ -1195,7 +1197,7 @@ export default function App() {
         return;
       }
       setEditingWinningDraw(null);
-      showToast('success', `${lines.length} apuestas guardadas para el sorteo #${editingWinningDraw.index}.`, 'Apuestas Guardadas');
+      showToast('success', `${lines.length} apuestas guardadas y comprobadas para el sorteo #${editingWinningDraw.index}.`, 'Apuestas Guardadas');
       return;
     }
 
@@ -1204,22 +1206,26 @@ export default function App() {
       showToast('error', 'Revisa los números: 6 valores distintos del 1 al 49, complementario distinto y reintegro del 0 al 9.', 'Combinación no válida');
       return;
     }
+    const parsedManualPrize = editingPrizeInput.trim() !== '' ? roundMoney(Math.max(0, Number(editingPrizeInput))) : null;
+    const hasManualPrize = parsedManualPrize !== null && Number.isFinite(parsedManualPrize);
     const ok = await commit((prev) => ({
       ...prev,
-      draws: prev.draws.map((draw) => (draw.id === editingWinningDraw.id
-        ? {
+      draws: prev.draws.map((draw) => {
+        if (draw.id !== editingWinningDraw.id) return draw;
+        const updated = applyAutomaticDrawPrize({
           ...draw,
           status: 'jugado' as const,
           officialCombination: draw.jokerPlayed ? combination : { ...combination, joker: undefined },
-        }
-        : draw)),
+        }, false);
+        return hasManualPrize ? { ...updated, prizeWon: parsedManualPrize } : updated;
+      }),
     }));
     if (!ok) {
       showToast('error', 'No se pudo guardar la combinación.');
       return;
     }
     setEditingWinningDraw(null);
-    showToast('success', `Combinación oficial actualizada para el sorteo #${editingWinningDraw.index}.`, 'Combinación Guardada');
+    showToast('success', `Combinación oficial y premio comprobados para el sorteo #${editingWinningDraw.index}.`, 'Combinación Guardada');
   };
 
   const handleRefreshResults = async () => {
@@ -1232,14 +1238,11 @@ export default function App() {
       const response = await apiFetch('/api/results/refresh', { method: 'POST' }, authRef.current);
       const data = await response.json();
       await refresh();
-      const pending = Number(data.pending) || 0;
       showToast(
-        pending > 0 ? 'info' : 'success',
+        'success',
         data.updated
-          ? `Se añadieron ${data.updated} combinaciones oficiales nuevas.`
-          : pending > 0
-            ? `No se pudo recuperar aún la combinación oficial de ${pending} sorteo(s). Se reintentará automáticamente.`
-            : 'Todas las combinaciones oficiales ya estaban al día.',
+          ? `Se actualizaron ${data.updated} sorteo${data.updated === 1 ? '' : 's'} con resultados y premios oficiales.`
+          : 'Todas las combinaciones oficiales y premios ya estaban al día.',
         'Resultados Actualizados',
       );
     } catch (error: any) {
@@ -1461,7 +1464,7 @@ export default function App() {
   const [officialStats, setOfficialStats] = useState<OfficialStats | null>(null);
   const [isLoadingStats, setIsLoadingStats] = useState(false);
 
-  /** Fallback local si el servidor o las fuentes oficiales no responden. */
+  /** Fallback local si el servidor o laprimitiva.info no responden. */
   const localStatsForRange = useCallback((from: string, to: string): OfficialStats => {
     const recentDraws = syndicate.draws.filter((draw) => draw.date >= from && draw.date <= to && draw.officialCombination);
     const numberCounts = new Map<number, number>();
@@ -3246,6 +3249,22 @@ export default function App() {
                 </div>
               )}
             </div>
+            {editingCombinationKind === 'official' && (
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-400">
+                  Premio manual (€, opcional — déjalo vacío para cálculo automático de Reintegro y 3 aciertos)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={editingPrizeInput}
+                  onChange={(e) => setEditingPrizeInput(e.target.value)}
+                  placeholder={`Automático (actual: ${money(editingWinningDraw.prizeWon)})`}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-amber-300 font-bold placeholder:text-slate-500 placeholder:font-normal"
+                />
+              </div>
+            )}
             <div className="flex justify-end gap-3 pt-4 border-t border-slate-800">
               <button type="button" onClick={() => setEditingWinningDraw(null)} className="px-4 py-2 text-xs text-slate-300 bg-slate-900 hover:bg-slate-800 rounded-xl">Cancelar</button>
               <button type="submit" className="px-5 py-2 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-md">{editingCombinationKind === 'bet' ? 'Guardar Apuestas' : 'Guardar Combinación'}</button>

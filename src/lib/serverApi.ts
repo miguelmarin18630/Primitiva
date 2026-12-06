@@ -5,7 +5,7 @@
  */
 
 import { createInitialSyndicateData, type SyndicateData, type WinningCombination } from '../data/initialSyndicateData.ts';
-import { normalizeSyndicate } from './finance.ts';
+import { applyAutomaticDrawPrize, normalizeSyndicate } from './finance.ts';
 import {
   dueDrawsWithoutOfficial,
   fetchOfficialHistoryLastYear,
@@ -68,7 +68,7 @@ const AUTO_REFRESH_COOLDOWN_MS = 5 * 60 * 1000;
  * 2 = datos del Excel, con José Ramón al corriente con 22 € reales.
  * 3 = cuota mensual de 5 €, tablero por meses y aportaciones extras.
  */
-export const CURRENT_DATA_VERSION = 5;
+export const CURRENT_DATA_VERSION = 6;
 
 function randomHex(): string {
   const bytes = new Uint8Array(32);
@@ -177,6 +177,14 @@ export function migrateStore(store: StoreData): { store: StoreData; changed: boo
           ),
         };
       }),
+    };
+  }
+
+  if (version < 6) {
+    // Recalcula premios fijos (Reintegro, 3 aciertos, Joker) en sorteos con combinación oficial y premio a 0 €.
+    syndicate = {
+      ...syndicate,
+      draws: syndicate.draws.map((draw) => applyAutomaticDrawPrize(draw, true)),
     };
   }
 

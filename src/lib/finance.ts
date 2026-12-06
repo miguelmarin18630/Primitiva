@@ -268,6 +268,159 @@ export function drawBetLines(draw: DrawRecord): BetLine[] {
 /** Cada apuesta cuesta 1 €, con independencia de cuántas líneas tenga el boleto. */
 export const betLinesCost = (lines: BetLine[]): number => lines.length;
 
+export interface DrawPrizeEvaluation {
+  /** Importe garantizado de premios fijos (3 aciertos = 8 €, reintegro = 1 €/apuesta, Joker si se jugó). */
+  fixedPrize: number;
+  /** Número de apuestas con reintegro acertado (1 € cada una). */
+  reintegroHits: number;
+  /** Número de apuestas con 3 aciertos (8 € cada una). */
+  threeHits: number;
+  /** Categorías de premio variable (4, 5, 5+C, 6, 6+R) cuyo importe depende del escrutinio oficial. */
+  variableCategories: string[];
+  /** Premio fijo del Joker si se jugó y coincide. */
+  jokerPrize: number;
+  /** Resumen legible de los premios detectados. */
+  summary: string;
+}
+
+/** Calcula el premio oficial fijo del Joker (7 cifras) cuando se jugó. */
+function evaluateJokerPrize(ticketJoker?: string, officialJoker?: string): number {
+  if (!ticketJoker || !officialJoker) return 0;
+  const a = ticketJoker.replace(/\D/g, '');
+  const b = officialJoker.replace(/\D/g, '');
+  if (a.length !== 7 || b.length !== 7) return 0;
+  if (a === b) return 1_000_000;
+
+  let prefix = 0;
+  while (prefix < 7 && a[prefix] === b[prefix]) prefix += 1;
+  let suffix = 0;
+  while (suffix < 7 && a[6 - suffix] === b[6 - suffix]) suffix += 1;
+  const best = Math.max(prefix, suffix);
+
+  if (best >= 6) return 10_000;
+  if (best === 5) return 1_000;
+  if (best === 4) return 300;
+  if (best === 3) return 50;
+  if (best === 2) return 10;
+  if (best === 1) return 1;
+  return 0;
+}
+
+/**
+ * Comprueba todas las apuestas de un sorteo frente a la combinación oficial de La Primitiva.
+ * - Reintegro acertado: 1 € por cada apuesta del boleto (devuelve el 100% del coste).
+ * - 3 aciertos (5.ª categoría): 8 € fijos por cada apuesta con 3 aciertos.
+ * - 4, 5, 5+C, 6 y 6+R: se detectan como premios variables (importe oficial según escrutinio).
+ */
+export function evaluateDrawPrize(draw: Pick<DrawRecord, 'lines' | 'winningCombination' | 'officialCombination' | 'jokerPlayed'>): DrawPrizeEvaluation {
+  const official = draw.officialCombination;
+  const bets = drawBetLines(draw as DrawRecord);
+  if (!official || bets.length === 0) {
+    return {
+      fixedPrize: 0,
+      reintegroHits: 0,
+      threeHits: 0,
+      variableCategories: [],
+      jokerPrize: 0,
+      summary: '',
+    };
+  }
+
+  const officialSet = new Set(official.numbers);
+  // En los boletos de La Primitiva, el reintegro suele ser único para todo el resguardo
+  // (en boletos históricos puede figurar sólo en la línea 1).
+  const sharedTicketReintegro =
+    bets.find((bet) => bet.reintegro !== undefined)?.reintegro ?? draw.winningCombination?.reintegro;
+
+  let reintegroHits = 0;
+  let threeHits = 0;
+  const variableCategories: string[] = [];
+
+  for (const bet of bets) {
+    const mainHits = bet.numbers.filter((n) => officialSet.has(n)).length;
+    const hasComplementario = bet.numbers.includes(official.complementario);
+    const effectiveReintegro = bet.reintegro ?? sharedTicketReintegro;
+    const reintegroMatched = effectiveReintegro !== undefined && effectiveReintegro === official.reintegro;
+
+    if (mainHits === 6 && reintegroMatched) {
+      variableCategories.push('6 + Reintegro (Categoría Especial)');
+      continue;
+    }
+
+    if (reintegroMatched) {
+      reintegroHits += 1;
+    }
+
+    if (mainHits === 6) {
+      variableCategories.push('6 aciertos (1.ª cat.)');
+    } else if (mainHits === 5 && hasComplementario) {
+      variableCategories.push('5 + Complementario (2.ª cat.)');
+    } else if (mainHits === 5) {
+      variableCategories.push('5 aciertos (3.ª cat.)');
+    } else if (mainHits === 4) {
+      variableCategories.push('4 aciertos (4.ª cat.)');
+    } else if (mainHits === 3) {
+      threeHits += 1;
+    }
+  }
+
+  const jokerPrize = draw.jokerPlayed === true
+    ? evaluateJokerPrize(draw.winningCombination?.joker, official.joker)
+    : 0;
+
+  const fixedPrize = roundMoney(reintegroHits * 1 + threeHits * 8 + jokerPrize);
+  const parts: string[] = [];
+  if (variableCategories.length > 0) parts.push(variableCategories.join(', '));
+  if (threeHits > 0) parts.push(`${threeHits > 1 ? `${threeHits}× ` : ''}3 aciertos (${money(threeHits * 8)})`);
+  if (reintegroHits > 0) parts.push(`Reintegro (${money(reintegroHits)})`);
+  if (jokerPrize > 0) parts.push(`Joker (${money(jokerPrize)})`);
+
+  return {
+    fixedPrize,
+    reintegroHits,
+    threeHits,
+    variableCategories,
+    jokerPrize,
+    summary: parts.join(' + '),
+  };
+}
+
+/**
+ * Actualiza `prizeWon` de un sorteo con sus premios fijos oficiales (Reintegro, 3 aciertos, Joker).
+ * - Si `preserveExistingPositive` es true (migración/carga), nunca sobrescribe premios > 0 ya guardados.
+ * - Si es false (combinación nueva o editada), recalcula el premio fijo manteniendo importes manuales
+ *   superiores cuando haya categorías variables (4, 5, 5+C o 6 aciertos).
+ */
+export function applyAutomaticDrawPrize(draw: DrawRecord, preserveExistingPositive = false): DrawRecord {
+  if (!draw.officialCombination) return draw;
+  const evaluation = evaluateDrawPrize(draw);
+
+  if (preserveExistingPositive && draw.prizeWon > 0) {
+    return draw;
+  }
+
+  if (
+    !preserveExistingPositive &&
+    evaluation.variableCategories.length > 0 &&
+    draw.prizeWon > evaluation.fixedPrize
+  ) {
+    return draw;
+  }
+
+  const nextPrize = evaluation.fixedPrize;
+  if (nextPrize === draw.prizeWon) return draw;
+
+  const autoNote = nextPrize > 0 && !draw.notes && evaluation.summary
+    ? `Premio: ${evaluation.summary}`
+    : draw.notes;
+
+  return {
+    ...draw,
+    prizeWon: nextPrize,
+    notes: autoNote,
+  };
+}
+
 export interface TicketExtraction {
   date?: string;
   dayOfWeek?: string;
@@ -427,7 +580,7 @@ export function normalizeSyndicate(raw: unknown): SyndicateData {
       ? { ...rawOfficial, joker: jokerPlayed ? rawOfficial.joker : undefined }
       : undefined;
 
-    return {
+    return applyAutomaticDrawPrize({
       id,
       index: numberOr(draw.index, index + 1),
       date,
@@ -443,7 +596,7 @@ export function normalizeSyndicate(raw: unknown): SyndicateData {
       createdBy: draw.createdBy === 'socio' || draw.createdBy === 'admin' ? draw.createdBy : undefined,
       ticketImage: stringOr(draw.ticketImage) || verified?.ticketImage || undefined,
       status: (!cleanOfficial ? 'pendiente' : 'jugado') as DrawRecord['status'],
-    };
+    }, true);
   }).sort((a, b) => b.date.localeCompare(a.date) || b.index - a.index);
 
   const distributions: DistributionRecord[] = arrayOr<Partial<DistributionRecord>>(source.distributions, []).map((item, index) => ({

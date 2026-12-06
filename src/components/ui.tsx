@@ -141,11 +141,23 @@ export function CombinationComparison({ bets, official, jokerPlayed, large = fal
 }) {
   const size = large ? 'w-7 h-7 text-xs' : 'w-6 h-6 text-xs';
   const matchedNumbers = new Set(official?.numbers ?? []);
-  const allOurs: WinningCombination | undefined = bets.length
-    ? { numbers: [...new Set(bets.flatMap((bet) => bet.numbers))], complementario: 0, reintegro: 0 }
-    : undefined;
   const uniqueReintegros = [...new Set(bets.map((bet) => bet.reintegro).filter((r): r is number => r !== undefined))];
   const sharedReintegro = uniqueReintegros.length === 1 ? uniqueReintegros[0] : undefined;
+  const anyReintegroMatchesOfficial = official !== undefined && bets.some((bet) => {
+    const effectiveR = bet.reintegro ?? sharedReintegro;
+    return effectiveR !== undefined && effectiveR === official.reintegro;
+  });
+  const anyComplementarioMatched = official !== undefined && bets.some((bet) => {
+    const hits = bet.numbers.filter((number) => matchedNumbers.has(number)).length;
+    return hits === 5 && bet.numbers.includes(official.complementario);
+  });
+  const allOurs: WinningCombination | undefined = bets.length
+    ? {
+      numbers: [...new Set(bets.flatMap((bet) => bet.numbers))],
+      complementario: anyComplementarioMatched && official ? official.complementario : 0,
+      reintegro: anyReintegroMatchesOfficial && official ? official.reintegro : -1,
+    }
+    : undefined;
   const jokerNotPlayed = jokerPlayed !== true;
 
   return (
@@ -157,6 +169,11 @@ export function CombinationComparison({ bets, official, jokerPlayed, large = fal
         <div className="space-y-1.5">
           {bets.map((bet) => {
             const aciertos = bet.numbers.filter((number) => matchedNumbers.has(number)).length;
+            const hasComplementario = official !== undefined && bet.numbers.includes(official.complementario);
+            const hasPrizeHits = aciertos >= 3;
+            const hitLabel = aciertos === 5 && hasComplementario
+              ? '5+C aciertos'
+              : `${aciertos} ${aciertos === 1 ? 'acierto' : 'aciertos'}`;
             return (
               <div key={bet.line} className="flex flex-wrap items-center gap-1.5">
                 <span className="w-5 shrink-0 font-mono text-[11px] font-bold text-amber-400">{bet.line}.</span>
@@ -178,14 +195,14 @@ export function CombinationComparison({ bets, official, jokerPlayed, large = fal
                     className={`${size} rounded-full bg-emerald-950 border border-emerald-500/40 text-emerald-300 flex items-center justify-center font-bold ${
                       official?.reintegro === bet.reintegro ? 'ring-2 ring-emerald-300 text-white' : ''
                     }`}
-                    title="Reintegro"
+                    title={official?.reintegro === bet.reintegro ? 'Reintegro premiado (1 €)' : 'Reintegro'}
                   >
                     R{bet.reintegro}
                   </span>
                 )}
                 {official && (
-                  <span className={`text-[10px] ml-0.5 ${aciertos >= 4 ? 'text-emerald-300 font-bold' : 'text-slate-500'}`}>
-                    {aciertos} aciertos
+                  <span className={`text-[10px] ml-0.5 ${hasPrizeHits ? 'text-emerald-300 font-bold' : 'text-slate-500'}`}>
+                    {hitLabel}{aciertos === 3 ? ' · 8 €' : ''}
                   </span>
                 )}
               </div>
@@ -196,11 +213,11 @@ export function CombinationComparison({ bets, official, jokerPlayed, large = fal
               {sharedReintegro !== undefined && (
                 <span
                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-950 border border-emerald-500/40 text-emerald-300 ${
-                    official?.reintegro === sharedReintegro ? 'ring-2 ring-emerald-300 text-white' : ''
+                    official?.reintegro === sharedReintegro ? 'ring-2 ring-emerald-300 bg-emerald-500/25 text-white' : ''
                   }`}
                   title={official?.reintegro === sharedReintegro ? 'Reintegro premiado (coincide con el oficial)' : 'Reintegro del boleto'}
                 >
-                  Reintegro: {sharedReintegro}
+                  Reintegro: {sharedReintegro}{official?.reintegro === sharedReintegro ? ' · ¡Premiado!' : ''}
                 </span>
               )}
               {jokerNotPlayed && (

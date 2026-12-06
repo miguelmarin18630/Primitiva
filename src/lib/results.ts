@@ -17,7 +17,7 @@
  */
 
 import type { SyndicateData, WinningCombination } from '../data/initialSyndicateData.ts';
-import { isValidWinningCombination } from './finance.ts';
+import { applyAutomaticDrawPrize, isValidWinningCombination } from './finance.ts';
 
 const MONTHS: Record<string, string> = {
   ene: '01', feb: '02', mar: '03', abr: '04', may: '05', jun: '06',
@@ -231,7 +231,7 @@ export async function fetchOfficialResults(syndicate: SyndicateData): Promise<Ma
   return fetchOfficialRange(pendingDates[0], pendingDates[pendingDates.length - 1]);
 }
 
-/** Rellena sólo las combinaciones oficiales que faltan; nunca toca nuestra apuesta. */
+/** Rellena sólo las combinaciones oficiales que faltan y calcula automáticamente los premios fijos (Reintegro, 3 aciertos). */
 export function applyOfficialResults(
   syndicate: SyndicateData,
   results: Map<string, WinningCombination>,
@@ -239,20 +239,23 @@ export function applyOfficialResults(
   let updated = 0;
   const draws = syndicate.draws.map((draw) => {
     if (draw.officialCombination) {
-      if (draw.status === 'pendiente') {
+      let next = draw.status === 'pendiente' ? { ...draw, status: 'jugado' as const } : draw;
+      next = applyAutomaticDrawPrize(next, true);
+      if (next !== draw) {
         updated += 1;
-        return { ...draw, status: 'jugado' as const };
+        return next;
       }
       return draw;
     }
     const official = results.get(draw.date);
     if (!official) return draw;
     updated += 1;
-    return {
+    const withOfficial = {
       ...draw,
       status: 'jugado' as const,
       officialCombination: draw.jokerPlayed ? official : { ...official, joker: undefined },
     };
+    return applyAutomaticDrawPrize(withOfficial, false);
   });
   return { syndicate: updated ? { ...syndicate, draws } : syndicate, updated };
 }
