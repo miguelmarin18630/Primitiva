@@ -50,7 +50,7 @@ const TABS: { id: Tab; label: string; short: string }[] = [
 ];
 
 const MAX_TICKET_BYTES = 16 * 1024 * 1024;
-const LAST_CELEBRATED_PRIZE_KEY = 'penya_last_celebrated_prize_v1';
+const LAST_CELEBRATED_PRIZE_KEY = 'penya_last_celebrated_prize_v2';
 const emptyWinningForm = {
   n1: 1, n2: 2, n3: 3, n4: 4, n5: 5, n6: 6,
   complementario: 7, reintegro: 0, joker: '',
@@ -306,16 +306,31 @@ export default function App() {
   );
 
   const officialDraws = useMemo(
-    () => syndicate.draws.filter((draw) => draw.officialCombination).sort((a, b) => b.date.localeCompare(a.date) || b.index - a.index),
+    () =>
+      syndicate.draws
+        .filter((draw) => draw.officialCombination || draw.prizeWon > 0)
+        .sort((a, b) => b.date.localeCompare(a.date) || b.index - a.index),
     [syndicate.draws],
   );
 
   const celebratedCandidateDraws = useMemo(
-    () => officialDraws.filter((draw) => draw.prizeWon > 0 || evaluateDrawPrize(draw).variableCategories.length > 0),
+    () =>
+      officialDraws.filter(
+        (draw) => draw.prizeWon > 0 || (draw.officialCombination && evaluateDrawPrize(draw).variableCategories.length > 0),
+      ),
     [officialDraws],
   );
 
-  /** Celebración festiva única por sorteo premiado: aparece sólo la primera vez que entra cada socio tras el premio. */
+  const markCelebrationSeen = useCallback((draw: DrawRecord) => {
+    celebratedDrawIdRef.current = draw.id;
+    try {
+      localStorage.setItem(LAST_CELEBRATED_PRIZE_KEY, JSON.stringify({ id: draw.id, date: draw.date }));
+    } catch {
+      // Ignorar si el almacenamiento local no está disponible.
+    }
+  }, []);
+
+  /** Celebración festiva única por sorteo premiado: sólo se marca como vista cuando el socio la cierra o interactúa con ella. */
   useEffect(() => {
     if (!hasSyncedFromServer) return;
     const latestWinning = celebratedCandidateDraws[0];
@@ -330,33 +345,26 @@ export default function App() {
       saved = null;
     }
 
-    const persistSeen = (draw: DrawRecord) => {
-      celebratedDrawIdRef.current = draw.id;
-      try {
-        localStorage.setItem(LAST_CELEBRATED_PRIZE_KEY, JSON.stringify({ id: draw.id, date: draw.date }));
-      } catch {
-        // Ignorar si el almacenamiento local no está disponible.
-      }
-    };
-
     if (!saved?.id) {
       // Primera apertura con esta función: celebra si el último sorteo celebrado tiene premio; si no, registra sin molestar.
       const latestOfficial = officialDraws[0];
-      persistSeen(latestWinning);
       if (latestOfficial && latestOfficial.id === latestWinning.id) {
+        celebratedDrawIdRef.current = latestWinning.id;
         setCelebrationDraw(latestWinning);
+      } else {
+        markCelebrationSeen(latestWinning);
       }
       return;
     }
 
     const savedDate = typeof saved.date === 'string' ? saved.date : '';
     if (latestWinning.id !== saved.id && latestWinning.date >= savedDate) {
-      persistSeen(latestWinning);
+      celebratedDrawIdRef.current = latestWinning.id;
       setCelebrationDraw(latestWinning);
     } else {
       celebratedDrawIdRef.current = latestWinning.id;
     }
-  }, [hasSyncedFromServer, celebratedCandidateDraws, officialDraws]);
+  }, [hasSyncedFromServer, celebratedCandidateDraws, officialDraws, markCelebrationSeen]);
 
   /** Aviso en pantalla para todos los jugadores cuando aparece un boleto nuevo. */
   useEffect(() => {
@@ -4427,12 +4435,17 @@ export default function App() {
           syndicateName={syndicate.name}
           totalCaja={totals.totalCaja}
           totalPremios={totals.totalPremios}
-          onClose={() => setCelebrationDraw(null)}
+          onClose={() => {
+            markCelebrationSeen(celebrationDraw);
+            setCelebrationDraw(null);
+          }}
           onViewDraw={() => {
+            markCelebrationSeen(celebrationDraw);
             setCelebrationDraw(null);
             setActiveTab('sorteos');
           }}
           onShare={() => {
+            markCelebrationSeen(celebrationDraw);
             const evaluation = evaluateDrawPrize(celebrationDraw);
             const prizeText = celebrationDraw.prizeWon > 0
               ? money(celebrationDraw.prizeWon)

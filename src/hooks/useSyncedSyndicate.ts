@@ -83,7 +83,6 @@ export function useSyncedSyndicate({ getAuth, onAuthError }: Options) {
     } catch {
       if (mountedRef.current) {
         setServerError(true);
-        setHasSyncedFromServer(true);
       }
     }
   }, [markSynced]);
