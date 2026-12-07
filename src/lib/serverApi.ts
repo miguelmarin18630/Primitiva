@@ -305,22 +305,18 @@ async function authenticate(req: ApiRequest, env: ApiEnvironment): Promise<AuthR
   return { payload, store };
 }
 
-const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
-// Se mantienen también los modelos estables de Google: si la rotación falla
-// porque los nombres nuevos no existen en la API, la lectura sigue funcionando.
+const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
+// Modelos vigentes ordenados por disponibilidad y velocidad para lectura de boletos.
 const FALLBACK_GEMINI_MODELS = [
-  'gemini-3.8-flash',
   'gemini-4-hydrogen',
   'gemini-3.1-flash-lite',
-  'gemini-2.5-flash',
-  'gemini-2.0-flash',
+  'gemini-3.8-flash',
 ];
 
 function resolveGeminiModels(configured?: string): string[] {
   const clean = (configured || '').trim().replace(/^models\//, '');
-  const primary = !clean || clean === 'gemini-2.5-flash' || clean === 'gemini-2.0-flash' || clean === 'gemini-1.5-flash'
-    ? DEFAULT_GEMINI_MODEL
-    : clean;
+  const deprecated = !clean || clean === 'gemini-2.5-flash' || clean === 'gemini-2.0-flash' || clean === 'gemini-1.5-flash' || clean === 'gemini-3.8-flash';
+  const primary = deprecated ? DEFAULT_GEMINI_MODEL : clean;
   return [...new Set([primary, ...FALLBACK_GEMINI_MODELS])];
 }
 
@@ -334,59 +330,103 @@ class GeminiHttpError extends Error {
   }
 }
 
-async function callGeminiOnce(apiKey: string, model: string, payload: unknown): Promise<string> {
-  const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-goog-api-key': apiKey,
-      'User-Agent': 'aistudio-build',
-    },
-    body: JSON.stringify(payload),
-  });
-  const data = asObject(await response.json().catch(() => null));
-  if (!response.ok) {
-    const error = asObject(data.error);
-    const msg = typeof error.message === 'string' ? error.message : `Gemini devolvió ${response.status}.`;
-    throw new GeminiHttpError(response.status, msg);
-  }
-  const candidates = Array.isArray(data.candidates) ? data.candidates : [];
-  const content = asObject(asObject(candidates[0]).content);
-  const parts = Array.isArray(content.parts) ? content.parts : [];
-  return parts
-    .filter((part) => !asObject(part).thought)
-    .map((part) => (asObject(part).text as string) || '')
-    .join('');
+function buildPayloadForModel(model: string, payload: Record<string, unknown>): Record<string, unknown> {
+  const baseGen = asObject(payload.generationConfig);
+  const thinkingConfig = /^gemini-[34]/i.test(model)
+    ? { thinkingLevel: 'LOW' }
+    : /^gemini-2\.5/i.test(model)
+      ? { thinkingBudget: 0 }
+      : undefined;
+  return {
+    ...payload,
+    generationConfig: thinkingConfig ? { ...baseGen, thinkingConfig } : baseGen,
+  };
 }
 
-async function callGeminiWithFallback(apiKey: string, configuredModel: string | undefined, payload: unknown): Promise<string> {
+async function callGeminiOnce(apiKey: string, model: string, payload: Record<string, unknown>): Promise<string> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15_000);
+  try {
+    const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+        'User-Agent': 'aistudio-build',
+      },
+      body: JSON.stringify(buildPayloadForModel(model, payload)),
+      signal: controller.signal,
+    });
+    const data = asObject(await response.json().catch(() => null));
+    if (!response.ok) {
+      const error = asObject(data.error);
+      const msg = typeof error.message === 'string' ? error.message : `Gemini devolvió ${response.status}.`;
+      throw new GeminiHttpError(response.status, msg);
+    }
+    const candidates = Array.isArray(data.candidates) ? data.candidates : [];
+    const content = asObject(asObject(candidates[0]).content);
+    const parts = Array.isArray(content.parts) ? content.parts : [];
+    return parts
+      .filter((part) => !asObject(part).thought)
+      .map((part) => (asObject(part).text as string) || '')
+      .join('');
+  } catch (error) {
+    if (error instanceof Error && error.name === 'AbortError') {
+      throw new GeminiHttpError(504, `Tiempo de espera agotado (${model}).`);
+    }
+    throw error;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function callGeminiWithFallback(apiKey: string, configuredModel: string | undefined, payload: Record<string, unknown>): Promise<string> {
   const models = resolveGeminiModels(configuredModel);
+  const attempts: { model: string; status: number; message: string }[] = [];
+  const deadModels = new Set<string>();
   let lastError: unknown;
 
   for (let round = 0; round < 2; round += 1) {
+    let anyTransient = false;
     for (const model of models) {
+      if (deadModels.has(model)) continue;
       try {
         return await callGeminiOnce(apiKey, model, payload);
       } catch (error) {
         lastError = error;
         const status = error instanceof GeminiHttpError ? error.status : 0;
-        const msg = error instanceof Error ? error.message.toLowerCase() : '';
-        // Si la clave de API es inválida o no tiene permisos, no reintentar otros modelos.
+        const rawMsg = error instanceof Error ? error.message : String(error);
+        const msg = rawMsg.toLowerCase();
+        attempts.push({ model, status, message: rawMsg });
+        console.warn(`[Gemini OCR] ${model} failed (${status}): ${rawMsg.slice(0, 160)}`);
         if (status === 401 || status === 403 || msg.includes('api key')) {
           throw error;
         }
-        // En 503 (alta demanda), 429, 404 o 5xx probamos automáticamente el siguiente modelo.
-        const retryable = status === 404 || status === 429 || status >= 500 || msg.includes('high demand') || msg.includes('overloaded');
+        if (status === 400 || status === 404) {
+          deadModels.add(model);
+          continue;
+        }
+        const retryable = status === 429 || status >= 500 || msg.includes('high demand') || msg.includes('overloaded');
         if (!retryable) throw error;
+        anyTransient = true;
       }
     }
-    if (round === 0) await waitMs(1200);
+    if (!anyTransient) break;
+    if (round === 0) await waitMs(600);
   }
 
-  if (lastError instanceof GeminiHttpError && (lastError.status === 503 || lastError.status === 429)) {
-    throw new Error('Los servidores de Gemini están temporalmente saturados por alta demanda. Inténtalo de nuevo en unos segundos.');
+  const summary = attempts.map((a) => `${a.model}:${a.status || 'ERR'}`).join(', ');
+  const non404 = attempts.find((a) => a.status !== 404 && a.status !== 400);
+  if (non404) {
+    if (non404.status === 503 || non404.status === 429 || non404.status === 504) {
+      throw new Error(`Servidores de Gemini temporalmente lentos o saturados (${summary}). Inténtalo de nuevo en unos segundos.`);
+    }
+    throw new Error(`${non404.model} (HTTP ${non404.status}): ${non404.message}`);
   }
-  throw lastError instanceof Error ? lastError : new Error('No se pudo analizar la foto del boleto con IA.');
+  if (lastError instanceof Error) {
+    throw new Error(`${lastError.message} [${summary}]`);
+  }
+  throw new Error(`No se pudo analizar la foto del boleto con IA [${summary}].`);
 }
 
 const TICKET_PROMPT = `Analiza esta imagen de un boleto o resguardo oficial de la Lotería Primitiva de España.

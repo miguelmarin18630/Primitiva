@@ -19,5 +19,5 @@
   "triggers": {
     "crons": ["0 21 * * *", "0 22 * * *", "0 23 * * *"]
   },
-  "vars": { "GEMINI_MODEL": "gemini-3.8-flash" }
+  "vars": { "GEMINI_MODEL": "gemini-4-hydrogen" }
 }

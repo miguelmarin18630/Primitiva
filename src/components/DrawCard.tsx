@@ -6,6 +6,7 @@ import { CombinationComparison } from './ui';
 interface DrawCardProps {
   draw: DrawRecord;
   compact?: boolean;
+  highlighted?: boolean;
   canUploadTicket: boolean;
   isAdmin: boolean;
   canDelete: boolean;
@@ -19,7 +20,7 @@ interface DrawCardProps {
 
 /** Misma tarjeta para el resumen y para la vista completa de sorteos. */
 export function DrawCard({
-  draw, compact = false, canUploadTicket, isAdmin, canDelete, isExtracting = false,
+  draw, compact = false, highlighted = false, canUploadTicket, isAdmin, canDelete, isExtracting = false,
   onViewTicket, onUploadTicket, onExtractFromTicket, onEditCombination, onDelete,
 }: DrawCardProps) {
   const bets = drawBetLines(draw);
@@ -28,7 +29,14 @@ export function DrawCard({
   const hasPrize = draw.prizeWon > 0 || hasUnpricedVariablePrize;
   return (
     <div
-      className={`min-w-0 w-full overflow-hidden ${hasPrize ? 'border-amber-500/40 bg-amber-950/10' : 'border-slate-800 bg-slate-900/60 hover:border-slate-700'} ${compact ? 'p-3.5 sm:p-4 rounded-xl' : 'p-3.5 sm:p-5 rounded-2xl'} border transition-colors flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3`}
+      id={`draw-card-${draw.id}`}
+      className={`min-w-0 w-full overflow-hidden ${
+        highlighted
+          ? 'border-amber-400 bg-amber-950/25 ring-2 ring-amber-400/70 shadow-lg shadow-amber-500/15'
+          : hasPrize
+            ? 'border-amber-500/40 bg-amber-950/10'
+            : 'border-slate-800 bg-slate-900/60 hover:border-slate-700'
+      } ${compact ? 'p-3.5 sm:p-4 rounded-xl' : 'p-3.5 sm:p-5 rounded-2xl'} border transition-all flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3`}
     >
       <div className="space-y-2 flex-1 min-w-0 w-full">
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs">

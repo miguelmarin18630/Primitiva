@@ -6,8 +6,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
   ArrowDownRight, ArrowUpRight, Calendar, Camera, CheckCircle2, ChevronDown, Clock,
-  DollarSign, Download, ExternalLink, Eye, Filter, History, Plus, RefreshCw, Settings2, Share2, Shield,
-  ShieldCheck, Sparkles, Trash2, Trophy, Unlock, Upload, UserPlus, Users, Wallet,
+  DollarSign, Download, ExternalLink, Eye, Filter, History, PartyPopper, Plus, RefreshCw, Settings2, Share2, Shield,
+  ShieldCheck, Sparkles, Trash2, Trophy, Unlock, Upload, UserPlus, Users, Wallet, X,
   Image as ImageIcon,
 } from 'lucide-react';
 import {
@@ -139,6 +139,7 @@ export default function App() {
   const [betLinesDraft, setBetLinesDraft] = useState<BetLine[]>([]);
   const [isRefreshingResults, setIsRefreshingResults] = useState(false);
   const [newDrawAlert, setNewDrawAlert] = useState<DrawRecord | null>(null);
+  const [highlightedDrawId, setHighlightedDrawId] = useState<string | null>(null);
   const [celebrationDraw, setCelebrationDraw] = useState<DrawRecord | null>(null);
   const knownDrawIdsRef = useRef<Set<string> | null>(null);
   const celebratedDrawIdRef = useRef<string | null>(null);
@@ -602,7 +603,7 @@ export default function App() {
         img.crossOrigin = 'anonymous';
         img.onload = () => {
           try {
-            const maxDim = 1400;
+            const maxDim = 1200;
             let { width, height } = img;
             if (width > maxDim || height > maxDim) {
               const scale = maxDim / Math.max(width, height);
@@ -615,7 +616,7 @@ export default function App() {
             const ctx = canvas.getContext('2d');
             if (!ctx) throw new Error('Canvas no disponible');
             ctx.drawImage(img, 0, 0, width, height);
-            const compressed = canvas.toDataURL('image/jpeg', 0.84);
+            const compressed = canvas.toDataURL('image/jpeg', 0.78);
             if (revoke) URL.revokeObjectURL(url);
             resolve(compressed);
           } catch {
@@ -791,7 +792,6 @@ export default function App() {
         return;
       }
       setShowNewDrawModal(false);
-      setNewDrawAlert(null);
       setActiveTab('resumen');
       window.scrollTo({ top: 0, behavior: 'smooth' });
       showToast(
@@ -2157,11 +2157,29 @@ export default function App() {
     }
   };
 
+  const handleViewDrawDetails = useCallback((draw: DrawRecord) => {
+    setNewDrawAlert(null);
+    setDrawMonthFilter('all');
+    setOnlyPrizesFilter(false);
+    setActiveTab('sorteos');
+    setHighlightedDrawId(draw.id);
+    if (draw.ticketImage) {
+      setViewingTicketDraw(draw);
+    }
+    window.setTimeout(() => {
+      document.getElementById(`draw-card-${draw.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 120);
+    window.setTimeout(() => {
+      setHighlightedDrawId((curr) => (curr === draw.id ? null : curr));
+    }, 4500);
+  }, []);
+
   const renderDrawCard = (draw: DrawRecord, compact = false) => (
     <DrawCard
       key={draw.id}
       draw={draw}
       compact={compact}
+      highlighted={highlightedDrawId === draw.id}
       canUploadTicket={canAddBets}
       isAdmin={isAdmin}
       canDelete={canDeleteDraw(draw)}
@@ -2434,18 +2452,51 @@ export default function App() {
         </nav>
       </header>
 
-      {newDrawAlert && activeTab !== 'resumen' && (
-        <div className="bg-amber-950/70 border-b border-amber-500/40 px-6 py-2.5 flex flex-wrap items-center justify-center gap-3 text-xs text-amber-100">
-          <span className="flex min-w-0 items-center gap-2 font-medium break-words">
-            <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
-            📢 Nuevo boleto registrado: <strong>sorteo #{newDrawAlert.index}</strong> · {newDrawAlert.displayDate} · {money(newDrawAlert.betCost)}
-          </span>
-          <button onClick={() => { setActiveTab('sorteos'); setDrawMonthFilter('all'); setOnlyPrizesFilter(false); }} className="px-2.5 py-1 text-[11px] font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg">
-            Ver boleto
-          </button>
-          <button onClick={() => setNewDrawAlert(null)} className="px-2 py-1 text-[11px] text-amber-200 hover:text-white underline">
-            Cerrar aviso
-          </button>
+      {newDrawAlert && (
+        <div className="relative overflow-hidden border-b-2 border-amber-400/70 bg-gradient-to-r from-emerald-950/90 via-amber-950/85 to-emerald-950/90 px-3 sm:px-6 py-3 shadow-lg shadow-amber-500/15 animate-partyPop">
+          <div aria-hidden="true" className="pointer-events-none absolute -top-10 left-1/2 -translate-x-1/2 h-24 w-72 rounded-full bg-amber-400/20 blur-2xl" />
+          <div className="relative max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-300 via-amber-400 to-emerald-400 text-slate-950 flex items-center justify-center shadow-lg shadow-amber-500/30 ring-2 ring-amber-300/50 shrink-0">
+                <PartyPopper className="w-5 h-5 animate-bounce" />
+              </div>
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/50 text-amber-200 text-[10px] font-black uppercase tracking-wider">
+                    <Sparkles className="w-3 h-3 text-amber-300" />
+                    ¡Boleto en juego!
+                  </span>
+                  <span className="text-[11px] font-bold text-emerald-300">¡Mucha suerte, peña! 🍀</span>
+                </div>
+                <p className="text-xs sm:text-sm font-bold text-white leading-snug break-words">
+                  Sorteo #{newDrawAlert.index} · {newDrawAlert.dayOfWeek} {newDrawAlert.displayDate} ·{' '}
+                  <span className="text-amber-300">{money(newDrawAlert.betCost)}</span>
+                  {drawBetLines(newDrawAlert).length > 0 && (
+                    <span className="text-slate-300 font-medium"> ({drawBetLines(newDrawAlert).length} apuestas)</span>
+                  )}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 ml-auto">
+              <button
+                type="button"
+                onClick={() => handleViewDrawDetails(newDrawAlert)}
+                className="px-3.5 py-2 text-xs font-extrabold text-slate-950 bg-gradient-to-r from-amber-300 via-amber-400 to-emerald-300 hover:from-amber-200 hover:to-emerald-200 rounded-xl shadow-md shadow-amber-500/25 flex items-center gap-1.5 transition-all active:scale-[0.97]"
+              >
+                <Eye className="w-3.5 h-3.5 shrink-0" />
+                <span>Ver boleto</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setNewDrawAlert(null)}
+                className="p-2 rounded-xl text-amber-200/80 hover:text-white hover:bg-slate-900/60 transition-colors"
+                aria-label="Cerrar aviso"
+                title="Cerrar aviso"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -4489,7 +4540,7 @@ export default function App() {
           onViewDraw={() => {
             markCelebrationSeen(celebrationDraw);
             setCelebrationDraw(null);
-            setActiveTab('sorteos');
+            handleViewDrawDetails(celebrationDraw);
           }}
           onShare={() => {
             markCelebrationSeen(celebrationDraw);
