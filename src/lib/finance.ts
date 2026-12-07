@@ -49,6 +49,38 @@ export function weekdayFromDate(iso: string): string {
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
+/** Días oficiales de sorteo de La Primitiva: Lunes (1), Jueves (4) y Sábado (6). */
+export const PRIMITIVA_DRAW_WEEKDAYS = [1, 4, 6] as const;
+
+export function isPrimitivaDrawDay(iso: string): boolean {
+  if (!isIsoDate(iso)) return false;
+  const day = new Date(`${iso}T12:00:00Z`).getUTCDay();
+  return day === 1 || day === 4 || day === 6;
+}
+
+/** Devuelve `fromIso` si cae en lunes, jueves o sábado; si no, el próximo día de sorteo. */
+export function nextPrimitivaDrawDate(fromIso = todayISO()): string {
+  const base = isIsoDate(fromIso) ? fromIso : todayISO();
+  const ms = Date.parse(`${base}T12:00:00Z`);
+  for (let offset = 0; offset < 7; offset += 1) {
+    const candidate = new Date(ms + offset * 86_400_000).toISOString().slice(0, 10);
+    if (isPrimitivaDrawDay(candidate)) return candidate;
+  }
+  return base;
+}
+
+/** Devuelve las próximas `count` fechas de sorteo de La Primitiva (lunes, jueves y sábado) desde `fromIso`. */
+export function upcomingPrimitivaDrawDates(count = 3, fromIso = todayISO()): string[] {
+  const base = isIsoDate(fromIso) ? fromIso : todayISO();
+  const ms = Date.parse(`${base}T12:00:00Z`);
+  const result: string[] = [];
+  for (let offset = 0; offset < 21 && result.length < count; offset += 1) {
+    const candidate = new Date(ms + offset * 86_400_000).toISOString().slice(0, 10);
+    if (isPrimitivaDrawDay(candidate)) result.push(candidate);
+  }
+  return result;
+}
+
 export function monthNameFromKey(key: string): string {
   const [year, month] = key.split('-').map(Number);
   if (!year || !month || month < 1 || month > 12) return key;

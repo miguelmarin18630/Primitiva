@@ -62,7 +62,7 @@ export interface ApiEnvironment {
 type AuthResult = { payload: TokenPayload; store: StoreData } | { response: ApiResponse };
 
 const TOKEN_TTL_MS = 12 * 60 * 60 * 1000;
-const AUTO_REFRESH_COOLDOWN_MS = 5 * 60 * 1000;
+const AUTO_REFRESH_COOLDOWN_MS = 2 * 60 * 1000;
 
 /**
  * 2 = datos del Excel, con José Ramón al corriente con 22 € reales.
@@ -630,8 +630,9 @@ export async function handleApiRequest(req: ApiRequest, env: ApiEnvironment): Pr
   }
 
   if (method === 'POST' && path === '/api/results/refresh') {
-    if (payload.role !== 'admin') {
-      return { status: 403, body: { error: 'Sólo el administrador puede actualizar los resultados.' } };
+    if (payload.role === 'socio' && Date.now() - (store.lastResultsRefreshAt ?? 0) < 15_000) {
+      const pending = dueDrawsWithoutOfficial(store.syndicate).length;
+      return { status: 200, body: { success: true, updated: 0, pending, dateKey: madridDateTime().dateKey } };
     }
     try {
       const refreshed = await refreshResultsInStore(store);

@@ -26,10 +26,11 @@ import {
 } from './lib/api';
 import {
   applyAutomaticDrawPrize, betLinesCost, computeMonthlyData, computeTotals, drawBetLines, evaluateDrawPrize,
-  formatDateShort, isValidWinningCombination, money, monthNameFromKey, nextDrawIndex, normalizeBetLines,
-  normalizeSyndicate, paidMembersInMonth, roundMoney, sanitizeTicketExtraction, todayISO,
-  weekdayFromDate,
+  formatDateShort, isPrimitivaDrawDay, isValidWinningCombination, money, monthNameFromKey, nextDrawIndex,
+  nextPrimitivaDrawDate, normalizeBetLines, normalizeSyndicate, paidMembersInMonth, roundMoney,
+  sanitizeTicketExtraction, todayISO, upcomingPrimitivaDrawDates, weekdayFromDate,
 } from './lib/finance';
+import { dueDrawsWithoutOfficial } from './lib/results';
 import { useSyncedSyndicate } from './hooks/useSyncedSyndicate';
 import { CombinationComparison, Modal, StatCard, ToastStack, type Toast } from './components/ui';
 import { PwaInstallPrompt } from './components/PwaInstallPrompt';
@@ -149,7 +150,7 @@ export default function App() {
   const [drawMonthFilter, setDrawMonthFilter] = useState('all');
   const [onlyPrizesFilter, setOnlyPrizesFilter] = useState(false);
 
-  const [newDrawDate, setNewDrawDate] = useState(() => todayISO());
+  const [newDrawDate, setNewDrawDate] = useState(() => nextPrimitivaDrawDate());
   const [newDrawNumBets, setNewDrawNumBets] = useState(5);
   const [newDrawLines, setNewDrawLines] = useState<{ line: number; numbers: (number | '')[] }[]>(() =>
     Array.from({ length: 5 }, (_, i) => ({
@@ -302,6 +303,11 @@ export default function App() {
       .filter((draw) => !draw.officialCombination || draw.status === 'pendiente')
       .sort((a, b) => a.date.localeCompare(b.date) || a.index - b.index);
   }, [syndicate.draws]);
+
+  const duePendingDraws = useMemo(
+    () => dueDrawsWithoutOfficial(syndicate),
+    [syndicate],
+  );
 
   const prizeDraws = useMemo(
     () => syndicate.draws.filter((draw) => draw.prizeWon > 0).sort((a, b) => b.date.localeCompare(a.date) || b.index - a.index),
@@ -671,7 +677,7 @@ export default function App() {
 
   const openNewDrawModal = (presetLines?: BetLine[] | unknown) => {
     const lines = Array.isArray(presetLines) ? (presetLines as BetLine[]) : undefined;
-    const date = todayISO();
+    const date = nextPrimitivaDrawDate();
     setNewDrawDate(date);
     const count = lines?.length ? lines.length : Math.min(8, Math.max(1, syndicate.costPerDraw || 5));
     setNewDrawNumBets(count);
@@ -1098,7 +1104,7 @@ export default function App() {
         draws: prev.draws.map((draw) => draw.id !== drawId ? draw : {
           ...draw,
           ticketImage: dataUrl,
-          // Conserva la fecha y día del sorteo ya creado (clave en boletos de jueves + sábado).
+          // Conserva la fecha y día del sorteo ya creado (clave en boletos de lunes, jueves y sábado).
           betCost: extracted.lines ? betLinesCost(extracted.lines) : (extracted.betCost ?? draw.betCost),
           lines: extracted.lines ?? draw.lines,
           jokerPlayed: extracted.jokerPlayed === true,
@@ -1324,23 +1330,24 @@ export default function App() {
   };
 
   const handleRefreshResults = async () => {
-    if (!isAdmin) {
-      showToast('error', 'Sólo el administrador puede actualizar los resultados.');
+    const session = isAdmin ? authRef.current : await ensureSocioAuth();
+    if (!session) {
+      showToast('error', 'No se pudo iniciar la comprobación de resultados.');
       return;
     }
     setIsRefreshingResults(true);
     try {
-      const response = await apiFetch('/api/results/refresh', { method: 'POST' }, authRef.current);
+      const response = await apiFetch('/api/results/refresh', { method: 'POST' }, session);
       const data = await response.json();
       await refresh();
-      showToast(
-        'success',
-        data.updated
-          ? `Se actualizaron ${data.updated} sorteo${data.updated === 1 ? '' : 's'} con resultados y premios oficiales.`
-          : 'Todas las combinaciones oficiales y premios ya estaban al día.',
-        'Resultados Actualizados',
-      );
+      const message = data.updated
+        ? `Se actualizaron ${data.updated} sorteo${data.updated === 1 ? '' : 's'} con resultados y premios oficiales.`
+        : data.pending > 0
+          ? `Queda${data.pending === 1 ? '' : 'n'} ${data.pending} boleto${data.pending === 1 ? '' : 's'} pendiente${data.pending === 1 ? '' : 's'} de publicación oficial.`
+          : 'Todas las combinaciones oficiales y premios ya estaban al día.';
+      showToast(data.updated ? 'success' : 'info', message, 'Comprobación de Resultados');
     } catch (error: any) {
+      if (error instanceof AuthError) updateAuth(null);
       showToast('error', error.message || 'No se pudieron recuperar los resultados.', 'Error');
     } finally {
       setIsRefreshingResults(false);
@@ -1451,7 +1458,7 @@ export default function App() {
         `📊 *ARRASTRE DE MESES (${syndicate.name})* 🎰\n\n` +
         `${monthLines.join('\n')}\n\n` +
         `🏦 *Caja actual acumulada:* *${money(totals.totalCaja)}*\n` +
-        `✨ Cubiertos los próximos *${totals.futureDrawsPossible} sorteos* (~${Math.floor(totals.futureDrawsPossible / 2)} semanas).\n\n` +
+        `✨ Cubiertos los próximos *${totals.futureDrawsPossible} sorteos* (~${Math.floor(totals.futureDrawsPossible / 3)} semanas jugando lunes, jueves y sábado).\n\n` +
         appLink
       );
     }
@@ -2530,30 +2537,34 @@ export default function App() {
                         <Calendar className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400 shrink-0" />
                         <span>
                           {upcomingDraws.length === 1
-                            ? 'Próximo sorteo por celebrarse'
-                            : `Próximos sorteos por celebrarse (${upcomingDraws.length})`}
+                            ? 'Boleto pendiente en juego'
+                            : `Boletos pendientes en juego (${upcomingDraws.length})`}
                         </span>
                       </h2>
-                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30">
-                        Pendiente de sorteo
+                      <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border ${
+                        duePendingDraws.length > 0
+                          ? 'bg-sky-500/15 text-sky-300 border-sky-500/35'
+                          : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                      }`}>
+                        {duePendingDraws.length > 0 ? 'Listo para comprobar' : 'En juego · Lunes, Jueves y Sábado'}
                       </span>
                     </div>
                     <p className="text-xs text-slate-300 mt-1">
-                      Boleto ya registrado cuya combinación oficial aún no se ha celebrado. El resultado se comprobará automáticamente a las 23:00.
+                      {duePendingDraws.length > 0
+                        ? `Hay ${duePendingDraws.length} boleto${duePendingDraws.length === 1 ? '' : 's'} cuya fecha de sorteo ya se ha celebrado. Pulsa «Comprobar resultados» para verificar si tiene premio.`
+                        : 'Boleto ya registrado para el próximo sorteo de La Primitiva (lunes, jueves o sábado). El resultado se comprobará automáticamente a partir de las 22:00.'}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        disabled={isRefreshingResults}
-                        onClick={() => void handleRefreshResults()}
-                        className="px-3 py-1.5 text-xs font-semibold text-sky-200 bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-60 border border-sky-500/35 rounded-lg transition-colors flex items-center gap-1.5"
-                      >
-                        <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingResults ? 'animate-spin' : ''}`} />
-                        <span>{isRefreshingResults ? 'Comprobando...' : 'Actualizar resultados'}</span>
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      disabled={isRefreshingResults}
+                      onClick={() => void handleRefreshResults()}
+                      className="px-3 py-1.5 text-xs font-semibold text-sky-200 bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-60 border border-sky-500/35 rounded-lg transition-colors flex items-center gap-1.5"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingResults ? 'animate-spin' : ''}`} />
+                      <span>{isRefreshingResults ? 'Comprobando...' : 'Comprobar resultados'}</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => { setActiveTab('sorteos'); setDrawMonthFilter('all'); setOnlyPrizesFilter(false); }}
@@ -2816,17 +2827,17 @@ export default function App() {
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
               <div className="min-w-0">
                 <h1 className="text-xl sm:text-2xl font-extrabold text-white break-words">Sorteos Jugados, Combinaciones y Boletos</h1>
-                <p className="text-sm text-slate-400 break-words">Todas nuestras apuestas jugadas por fecha: cada línea del boleto es una apuesta de 1 € (boletos de 4 o 5 apuestas). Lo que coincide con la oficial aparece en verde. La oficial se recupera sola a las 23:00.</p>
+                <p className="text-sm text-slate-400 break-words">Todas nuestras apuestas jugadas por fecha: cada línea del boleto es una apuesta de 1 € (boletos de 4 o 5 apuestas). Lo que coincide con la oficial aparece en verde. Los sorteos de lunes, jueves y sábado se comprueban automáticamente desde las 22:00.</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {isAdmin && (
+                {(isAdmin || upcomingDraws.length > 0) && (
                   <button
                     onClick={() => void handleRefreshResults()}
                     disabled={isRefreshingResults}
                     className="px-3 py-2 text-xs font-semibold text-sky-300 bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 rounded-xl flex items-center gap-1.5 disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingResults ? 'animate-spin' : ''}`} />
-                    {isRefreshingResults ? 'Actualizando...' : 'Actualizar resultados'}
+                    {isRefreshingResults ? 'Comprobando...' : 'Comprobar resultados'}
                   </button>
                 )}
                 {canAddBets && (
@@ -3024,7 +3035,7 @@ export default function App() {
             <div className="bg-slate-950/60 border border-slate-800 rounded-2xl p-4 space-y-3 sm:p-6">
               <h3 className="text-base font-bold text-white flex items-center gap-2"><Clock className="w-4 h-4 text-amber-400" /> Previsión de Caja para Próximos Sorteos</h3>
               <p className="text-xs text-slate-300 leading-relaxed">
-                Con {money(totals.totalCaja)} en caja y un coste de {money(syndicate.costPerDraw)} por sorteo (5 apuestas × 1 €), la peña puede jugar <strong>{totals.futureDrawsPossible} sorteos</strong> sin aportaciones adicionales. Jugando dos sorteos por semana, eso equivale aproximadamente a <strong>{Math.floor(totals.futureDrawsPossible / 2)} semanas</strong>.
+                Con {money(totals.totalCaja)} en caja y un coste de {money(syndicate.costPerDraw)} por sorteo (5 apuestas × 1 €), la peña puede jugar <strong>{totals.futureDrawsPossible} sorteos</strong> sin aportaciones adicionales. Jugando los tres sorteos semanales (lunes, jueves y sábado), eso equivale aproximadamente a <strong>{Math.floor(totals.futureDrawsPossible / 3)} semanas</strong>.
               </p>
             </div>
           </div>
@@ -3340,7 +3351,7 @@ export default function App() {
             <p className="text-[11px] text-slate-400">
               {editingCombinationKind === 'bet'
                 ? 'Cada línea del boleto es una apuesta de 1 €. Puedes editar, añadir o quitar líneas (entre 1 y 5).'
-                : 'Combinación oficial publicada para esta fecha. Normalmente se recupera automáticamente a las 23:00.'}
+                : 'Combinación oficial publicada para esta fecha. Normalmente se recupera automáticamente los lunes, jueves y sábados desde las 22:00.'}
             </p>
             {editingCombinationKind === 'bet' && (
               <div className="flex flex-wrap items-center gap-1.5">
@@ -3584,27 +3595,51 @@ export default function App() {
             </div>
 
             {/* FECHA Y DÍA */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <label htmlFor="draw-date" className="text-xs font-medium text-slate-300">Fecha del sorteo:</label>
-                <input
-                  id="draw-date"
-                  type="date"
-                  required
-                  value={newDrawDate}
-                  onChange={(e) => setNewDrawDate(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-sm text-white focus:border-amber-400"
-                />
+            <div className="space-y-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label htmlFor="draw-date" className="text-xs font-medium text-slate-300">Fecha del sorteo:</label>
+                  <input
+                    id="draw-date"
+                    type="date"
+                    required
+                    value={newDrawDate}
+                    onChange={(e) => setNewDrawDate(e.target.value)}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-sm text-white focus:border-amber-400"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-slate-300">Día de la semana:</label>
+                  <input
+                    type="text"
+                    readOnly
+                    value={weekdayFromDate(newDrawDate)}
+                    className="w-full bg-slate-900/60 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-slate-400"
+                  />
+                </div>
               </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-slate-300">Día de la semana:</label>
-                <input
-                  type="text"
-                  readOnly
-                  value={weekdayFromDate(newDrawDate)}
-                  className="w-full bg-slate-900/60 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-slate-400"
-                />
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] text-slate-400 mr-1">Próximos sorteos (L · J · S):</span>
+                {upcomingPrimitivaDrawDates(3).map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => setNewDrawDate(d)}
+                    className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold border transition-colors ${
+                      newDrawDate === d
+                        ? 'bg-amber-400/20 text-amber-300 border-amber-400/60'
+                        : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500'
+                    }`}
+                  >
+                    {weekdayFromDate(d).slice(0, 3)} {formatDateShort(d).slice(0, 5)}
+                  </button>
+                ))}
               </div>
+              {newDrawDate && !isPrimitivaDrawDay(newDrawDate) && (
+                <p className="text-[11px] text-amber-300/90">
+                  La Primitiva se sortea los lunes, jueves y sábados (esta fecha cae en {weekdayFromDate(newDrawDate).toLowerCase()}).
+                </p>
+              )}
             </div>
 
             {/* NÚMERO DE APUESTAS JUGADAS */}

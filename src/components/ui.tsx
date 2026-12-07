@@ -242,7 +242,7 @@ export function CombinationComparison({ bets, official, jokerPlayed, large = fal
       {official ? (
         <CombinationBalls combination={official} compareWith={allOurs} large={large} tone="official" showJoker={jokerPlayed === true} />
       ) : (
-        <span className="text-[11px] text-slate-500 italic">Pendiente de celebración / publicación (se recupera a las 23:00).</span>
+        <span className="text-[11px] text-slate-500 italic">Pendiente de celebración / publicación (lunes, jueves y sábados desde las 22:00).</span>
       )}
     </div>
   );
