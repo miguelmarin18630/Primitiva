@@ -141,8 +141,13 @@ export function computeMonthlyData(data: SyndicateData, totals: Totals): Monthly
   });
 
   data.monthlyPayments.filter((p) => !p.historical).forEach((payment) => {
-    if (!isIsoDate(payment.date)) return;
-    const entry = ensure(payment.date.slice(0, 7));
+    const monthKey = /^\d{4}-\d{2}$/.test(payment.month)
+      ? payment.month
+      : isIsoDate(payment.date)
+        ? payment.date.slice(0, 7)
+        : '';
+    if (!monthKey) return;
+    const entry = ensure(monthKey);
     entry.contributions = roundMoney(entry.contributions + payment.amount);
   });
 

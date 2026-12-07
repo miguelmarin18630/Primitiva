@@ -262,7 +262,7 @@ export function ToastStack({ toasts, onRemove }: { toasts: Toast[]; onRemove: (i
     info: 'border-amber-500/40 shadow-amber-500/10',
   };
   return (
-    <div aria-live="polite" className="fixed bottom-4 left-4 right-4 sm:bottom-6 sm:left-auto sm:right-6 z-50 flex flex-col gap-2.5 max-w-sm pointer-events-none">
+    <div aria-live="polite" className="fixed bottom-4 left-4 right-4 sm:bottom-6 sm:left-auto sm:right-6 z-[70] flex flex-col gap-2.5 max-w-sm pointer-events-none">
       {toasts.map((toast) => (
         <div key={toast.id} className={`pointer-events-auto flex items-start gap-3 p-4 rounded-2xl border shadow-2xl backdrop-blur-md bg-slate-950/95 text-slate-100 animate-toast ${border[toast.type]}`}>
           <div className="shrink-0 mt-0.5">

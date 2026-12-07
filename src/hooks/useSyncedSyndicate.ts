@@ -129,9 +129,11 @@ export function useSyncedSyndicate({ getAuth, onAuthError }: Options) {
           markSynced();
           return true;
         } catch (error) {
-          dirtyRef.current = true;
+          const isLastPending = pendingRef.current <= 1;
+          dirtyRef.current = !isLastPending;
           if (mountedRef.current) setServerError(true);
           if (error instanceof AuthError) onAuthError();
+          if (isLastPending) void refresh();
           return false;
         } finally {
           pendingRef.current -= 1;

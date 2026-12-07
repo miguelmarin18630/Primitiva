@@ -160,6 +160,8 @@ export default function App() {
   const [newDrawJoker, setNewDrawJoker] = useState('');
   const [newDrawTicketImage, setNewDrawTicketImage] = useState<string | null>(null);
   const [isExtractingTicket, setIsExtractingTicket] = useState(false);
+  const [isSavingDraw, setIsSavingDraw] = useState(false);
+  const savingDrawRef = useRef(false);
   const [extractionStatus, setExtractionStatus] = useState<{ type: 'success' | 'warning' | 'error'; message: string } | null>(null);
   const [previewingNewTicket, setPreviewingNewTicket] = useState(false);
   const cameraInputRef = useRef<HTMLInputElement>(null);
@@ -698,11 +700,11 @@ export default function App() {
 
   const handleCreateDraw = async (event: FormEvent) => {
     event.preventDefault();
+    if (savingDrawRef.current) return;
     if (!canAddBets) {
       showToast('error', 'El administrador no ha habilitado el permiso para añadir apuestas.');
       return;
     }
-    if (!isAdmin && !(await ensureSocioAuth())) return;
 
     const parsedLines: BetLine[] = [];
     for (const item of newDrawLines) {
@@ -730,44 +732,77 @@ export default function App() {
       return;
     }
 
-    const reintegroVal = newDrawReintegro !== '' ? Number(newDrawReintegro) : 0;
-    const betCost = parsedLines.length;
-
-    const cleanJoker = newDrawJoker.trim();
-    const hasValidJoker = /^\d{7}$/.test(cleanJoker);
-
-    const record: DrawRecord = {
-      id: `d_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      index: nextDrawIndex(syndicate.draws),
-      date: newDrawDate,
-      displayDate: formatDateShort(newDrawDate),
-      dayOfWeek: weekdayFromDate(newDrawDate),
-      betCost: roundMoney(betCost),
-      prizeWon: 0,
-      lines: parsedLines,
-      winningCombination: {
-        numbers: parsedLines[0].numbers,
-        complementario: 0,
-        reintegro: reintegroVal,
-        joker: hasValidJoker ? cleanJoker : undefined,
-      },
-      jokerPlayed: hasValidJoker,
-      createdBy: isAdmin ? 'admin' : 'socio',
-      ticketImage: newDrawTicketImage || undefined,
-      status: 'pendiente',
-    };
-
-    const ok = await commit((prev) => ({ ...prev, draws: [...prev.draws, record] }), 'draws');
-    if (!ok) {
-      showToast('error', 'No se pudo guardar el boleto en el servidor.');
+    const linesSignature = parsedLines.map((line) => line.numbers.join(',')).join('|');
+    const identicalExisting = syndicate.draws.find((draw) => {
+      if (draw.date !== newDrawDate) return false;
+      const existingSig = drawBetLines(draw).map((line) => line.numbers.join(',')).join('|');
+      return existingSig === linesSignature;
+    });
+    if (identicalExisting) {
+      showToast(
+        'info',
+        `Este mismo boleto ya está guardado en el sorteo #${identicalExisting.index} (${identicalExisting.displayDate}).`,
+        'Boleto ya registrado',
+      );
+      setShowNewDrawModal(false);
+      setActiveTab('resumen');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
-    setShowNewDrawModal(false);
-    showToast(
-      'success',
-      `Boleto #${record.index} guardado con ${parsedLines.length} apuestas (${money(betCost)}).`,
-      'Boleto Registrado',
-    );
+
+    savingDrawRef.current = true;
+    setIsSavingDraw(true);
+    try {
+      if (!isAdmin && !(await ensureSocioAuth())) return;
+
+      const reintegroVal = newDrawReintegro !== '' ? Number(newDrawReintegro) : 0;
+      const betCost = parsedLines.length;
+      const cleanJoker = newDrawJoker.trim();
+      const hasValidJoker = /^\d{7}$/.test(cleanJoker);
+
+      const baseRecord: DrawRecord = {
+        id: `d_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        index: nextDrawIndex(syndicate.draws),
+        date: newDrawDate,
+        displayDate: formatDateShort(newDrawDate),
+        dayOfWeek: weekdayFromDate(newDrawDate),
+        betCost: roundMoney(betCost),
+        prizeWon: 0,
+        lines: parsedLines,
+        winningCombination: {
+          numbers: parsedLines[0].numbers,
+          complementario: 0,
+          reintegro: reintegroVal,
+          joker: hasValidJoker ? cleanJoker : undefined,
+        },
+        jokerPlayed: hasValidJoker,
+        createdBy: isAdmin ? 'admin' : 'socio',
+        ticketImage: newDrawTicketImage || undefined,
+        status: 'pendiente',
+      };
+
+      let savedIndex = baseRecord.index;
+      const ok = await commit((prev) => {
+        savedIndex = nextDrawIndex(prev.draws);
+        return { ...prev, draws: [...prev.draws, { ...baseRecord, index: savedIndex }] };
+      }, 'draws');
+      if (!ok) {
+        showToast('error', 'No se pudo guardar el boleto en el servidor.');
+        return;
+      }
+      setShowNewDrawModal(false);
+      setNewDrawAlert(null);
+      setActiveTab('resumen');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      showToast(
+        'success',
+        `Boleto #${savedIndex} guardado con ${parsedLines.length} apuestas (${money(betCost)}).`,
+        'Boleto Registrado',
+      );
+    } finally {
+      savingDrawRef.current = false;
+      setIsSavingDraw(false);
+    }
   };
 
   const handleDeleteDraw = async (draw: DrawRecord) => {
@@ -3699,6 +3734,16 @@ export default function App() {
               </div>
             </div>
 
+            {(() => {
+              const existingOnDate = syndicate.draws.find((draw) => draw.date === newDrawDate);
+              if (!existingOnDate) return null;
+              return (
+                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/35 text-xs text-amber-200 leading-relaxed">
+                  Ya existe un boleto guardado para el <strong>{existingOnDate.displayDate}</strong> (sorteo #{existingOnDate.index}). Comprueba que no lo estás añadiendo dos veces.
+                </div>
+              );
+            })()}
+
             <div className="flex flex-wrap items-center justify-between gap-2.5 pt-4 border-t border-slate-800">
               <div className="text-xs font-semibold text-amber-400">
                 Total: {newDrawNumBets} apuesta{newDrawNumBets > 1 ? 's' : ''} ({money(newDrawNumBets)})
@@ -3706,17 +3751,19 @@ export default function App() {
               <div className="flex items-center gap-2 ml-auto">
                 <button
                   type="button"
+                  disabled={isSavingDraw}
                   onClick={() => setShowNewDrawModal(false)}
-                  className="px-3.5 sm:px-4 py-2 text-xs text-slate-300 bg-slate-900 hover:bg-slate-800 rounded-xl"
+                  className="px-3.5 sm:px-4 py-2 text-xs text-slate-300 bg-slate-900 hover:bg-slate-800 rounded-xl disabled:opacity-50"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  disabled={isExtractingTicket}
-                  className="px-4 sm:px-5 py-2 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-md disabled:opacity-50"
+                  disabled={isExtractingTicket || isSavingDraw}
+                  className="px-4 sm:px-5 py-2 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-md disabled:opacity-50 flex items-center gap-1.5"
                 >
-                  Guardar Boleto
+                  {isSavingDraw && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{isSavingDraw ? 'Guardando...' : 'Guardar Boleto'}</span>
                 </button>
               </div>
             </div>
