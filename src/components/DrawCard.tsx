@@ -1,6 +1,7 @@
 import { Camera, Edit2, ImageIcon, Sparkles, Trash2 } from 'lucide-react';
 import type { DrawRecord } from '../data/initialSyndicateData';
 import { drawBetLines, evaluateDrawPrize, money } from '../lib/finance';
+import { isDrawDueForOfficial } from '../lib/results';
 import { CombinationComparison } from './ui';
 
 interface DrawCardProps {
@@ -27,6 +28,7 @@ export function DrawCard({
   const prizeEval = evaluateDrawPrize(draw);
   const hasUnpricedVariablePrize = prizeEval.variableCategories.length > 0 && draw.prizeWon <= prizeEval.fixedPrize;
   const hasPrize = draw.prizeWon > 0 || hasUnpricedVariablePrize;
+  const isPastPending = !draw.officialCombination && isDrawDueForOfficial(draw);
   return (
     <div
       id={`draw-card-${draw.id}`}
@@ -54,7 +56,13 @@ export function DrawCard({
             </span>
           )}
           {draw.status === 'pendiente' && (
-            <span className="px-2 py-0.5 rounded bg-slate-700/60 text-slate-300 border border-slate-600">Pendiente</span>
+            <span className={`px-2 py-0.5 rounded border ${
+              isPastPending
+                ? 'bg-slate-800/80 text-slate-300 border-slate-600'
+                : 'bg-amber-500/15 text-amber-300 border-amber-500/35'
+            }`}>
+              {isPastPending ? 'Resultado pendiente' : 'En juego'}
+            </span>
           )}
           {draw.createdBy === 'socio' && (
             <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">Apuesta de socio</span>
@@ -67,6 +75,7 @@ export function DrawCard({
             official={draw.officialCombination}
             jokerPlayed={draw.jokerPlayed}
             large={!compact}
+            isPastDraw={isPastPending}
           />
           {isAdmin && (
             <div className="flex gap-1 shrink-0">

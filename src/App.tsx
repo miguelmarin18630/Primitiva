@@ -30,7 +30,7 @@ import {
   nextPrimitivaDrawDate, normalizeBetLines, normalizeSyndicate, paidMembersInMonth, roundMoney,
   sanitizeTicketExtraction, todayISO, upcomingPrimitivaDrawDates, weekdayFromDate,
 } from './lib/finance';
-import { dueDrawsWithoutOfficial } from './lib/results';
+import { dueDrawsWithoutOfficial, isDrawDueForOfficial, isDrawInPlay } from './lib/results';
 import { useSyncedSyndicate } from './hooks/useSyncedSyndicate';
 import { CombinationComparison, Modal, StatCard, ToastStack, type Toast } from './components/ui';
 import { PwaInstallPrompt } from './components/PwaInstallPrompt';
@@ -142,6 +142,7 @@ export default function App() {
   const [newDrawAlert, setNewDrawAlert] = useState<DrawRecord | null>(null);
   const [highlightedDrawId, setHighlightedDrawId] = useState<string | null>(null);
   const [celebrationDraw, setCelebrationDraw] = useState<DrawRecord | null>(null);
+  const [clockTick, setClockTick] = useState(0);
   const knownDrawIdsRef = useRef<Set<string> | null>(null);
   const celebratedDrawIdRef = useRef<string | null>(null);
 
@@ -298,16 +299,22 @@ export default function App() {
     [syndicate.draws, drawMonthFilter, onlyPrizesFilter],
   );
 
-  const upcomingDraws = useMemo(() => {
-    return syndicate.draws
-      .filter((draw) => !draw.officialCombination || draw.status === 'pendiente')
-      .sort((a, b) => a.date.localeCompare(b.date) || a.index - b.index);
-  }, [syndicate.draws]);
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockTick((tick) => tick + 1), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
-  const duePendingDraws = useMemo(
-    () => dueDrawsWithoutOfficial(syndicate),
-    [syndicate],
-  );
+  const inPlayDraws = useMemo(() => {
+    void clockTick;
+    return syndicate.draws
+      .filter((draw) => isDrawInPlay(draw))
+      .sort((a, b) => a.date.localeCompare(b.date) || a.index - b.index);
+  }, [syndicate.draws, clockTick]);
+
+  const duePendingDraws = useMemo(() => {
+    void clockTick;
+    return dueDrawsWithoutOfficial(syndicate);
+  }, [syndicate, clockTick]);
 
   const prizeDraws = useMemo(
     () => syndicate.draws.filter((draw) => draw.prizeWon > 0).sort((a, b) => b.date.localeCompare(a.date) || b.index - a.index),
@@ -386,6 +393,7 @@ export default function App() {
     knownDrawIdsRef.current = ids;
     if (fresh.length === 0) return;
     const latest = [...fresh].sort((a, b) => b.index - a.index)[0];
+    if (!isDrawInPlay(latest)) return;
     setNewDrawAlert(latest);
     showToast(
       'info',
@@ -393,6 +401,13 @@ export default function App() {
       'Aviso para los jugadores',
     );
   }, [syndicate.draws, showToast]);
+
+  const visibleNewDrawAlert = useMemo(() => {
+    void clockTick;
+    if (!newDrawAlert) return null;
+    const latestState = syndicate.draws.find((draw) => draw.id === newDrawAlert.id) ?? newDrawAlert;
+    return isDrawInPlay(latestState) ? latestState : null;
+  }, [newDrawAlert, syndicate.draws, clockTick]);
 
   const perMember = useCallback((amount: number) => roundMoney(amount / memberCount), [memberCount]);
   const firstJoinedDate = useMemo(
@@ -1483,7 +1498,7 @@ export default function App() {
       return `${buildAiTabShareMessage(stats)}\n\n${appLink}`;
     }
 
-    const nextPending = upcomingDraws[0];
+    const nextPending = inPlayDraws[0];
     const upcomingLine = nextPending
       ? `\n🎫 *Próximo sorteo pendiente:* ${nextPending.dayOfWeek} ${nextPending.displayDate} (${drawBetLines(nextPending).length} apuestas · ${money(nextPending.betCost)})\n`
       : '';
@@ -2459,7 +2474,7 @@ export default function App() {
         </nav>
       </header>
 
-      {newDrawAlert && (
+      {visibleNewDrawAlert && (
         <div className="relative overflow-hidden border-b-2 border-amber-400/70 bg-gradient-to-r from-emerald-950/90 via-amber-950/85 to-emerald-950/90 px-3 sm:px-6 py-3 shadow-lg shadow-amber-500/15 animate-partyPop">
           <div aria-hidden="true" className="pointer-events-none absolute -top-10 left-1/2 -translate-x-1/2 h-24 w-72 rounded-full bg-amber-400/20 blur-2xl" />
           <div className="relative max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
@@ -2476,10 +2491,10 @@ export default function App() {
                   <span className="text-[11px] font-bold text-emerald-300">¡Mucha suerte, peña! 🍀</span>
                 </div>
                 <p className="text-xs sm:text-sm font-bold text-white leading-snug break-words">
-                  Sorteo #{newDrawAlert.index} · {newDrawAlert.dayOfWeek} {newDrawAlert.displayDate} ·{' '}
-                  <span className="text-amber-300">{money(newDrawAlert.betCost)}</span>
-                  {drawBetLines(newDrawAlert).length > 0 && (
-                    <span className="text-slate-300 font-medium"> ({drawBetLines(newDrawAlert).length} apuestas)</span>
+                  Sorteo #{visibleNewDrawAlert.index} · {visibleNewDrawAlert.dayOfWeek} {visibleNewDrawAlert.displayDate} ·{' '}
+                  <span className="text-amber-300">{money(visibleNewDrawAlert.betCost)}</span>
+                  {drawBetLines(visibleNewDrawAlert).length > 0 && (
+                    <span className="text-slate-300 font-medium"> ({drawBetLines(visibleNewDrawAlert).length} apuestas)</span>
                   )}
                 </p>
               </div>
@@ -2487,7 +2502,7 @@ export default function App() {
             <div className="flex items-center gap-2 shrink-0 ml-auto">
               <button
                 type="button"
-                onClick={() => handleViewDrawDetails(newDrawAlert)}
+                onClick={() => handleViewDrawDetails(visibleNewDrawAlert)}
                 className="px-3.5 py-2 text-xs font-extrabold text-slate-950 bg-gradient-to-r from-amber-300 via-amber-400 to-emerald-300 hover:from-amber-200 hover:to-emerald-200 rounded-xl shadow-md shadow-amber-500/25 flex items-center gap-1.5 transition-all active:scale-[0.97]"
               >
                 <Eye className="w-3.5 h-3.5 shrink-0" />
@@ -2528,7 +2543,7 @@ export default function App() {
         {/* ================= RESUMEN ================= */}
         {activeTab === 'resumen' && (
           <div className="space-y-5 sm:space-y-8 min-w-0">
-            {upcomingDraws.length > 0 && (
+            {inPlayDraws.length > 0 && (
               <section className="bg-gradient-to-br from-amber-950/40 via-slate-950/90 to-slate-950 border border-amber-500/45 rounded-2xl p-3.5 sm:p-5 space-y-3.5 shadow-xl min-w-0 overflow-hidden">
                 <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-amber-500/20 pb-3">
                   <div className="min-w-0">
@@ -2536,35 +2551,20 @@ export default function App() {
                       <h2 className="text-base sm:text-lg font-extrabold text-white flex items-center gap-2">
                         <Calendar className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400 shrink-0" />
                         <span>
-                          {upcomingDraws.length === 1
+                          {inPlayDraws.length === 1
                             ? 'Boleto pendiente en juego'
-                            : `Boletos pendientes en juego (${upcomingDraws.length})`}
+                            : `Boletos pendientes en juego (${inPlayDraws.length})`}
                         </span>
                       </h2>
-                      <span className={`text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border ${
-                        duePendingDraws.length > 0
-                          ? 'bg-sky-500/15 text-sky-300 border-sky-500/35'
-                          : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
-                      }`}>
-                        {duePendingDraws.length > 0 ? 'Listo para comprobar' : 'En juego · Lunes, Jueves y Sábado'}
+                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-amber-500/15 text-amber-300 border-amber-500/30">
+                        En juego · Lunes, Jueves y Sábado
                       </span>
                     </div>
                     <p className="text-xs text-slate-300 mt-1">
-                      {duePendingDraws.length > 0
-                        ? `Hay ${duePendingDraws.length} boleto${duePendingDraws.length === 1 ? '' : 's'} cuya fecha de sorteo ya se ha celebrado. Pulsa «Comprobar resultados» para verificar si tiene premio.`
-                        : 'Boleto ya registrado para el próximo sorteo de La Primitiva (lunes, jueves o sábado). El resultado se comprobará automáticamente a partir de las 22:00.'}
+                      Boleto ya registrado para el próximo sorteo de La Primitiva (lunes, jueves o sábado). El resultado se comprobará automáticamente a partir de las 22:00.
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      disabled={isRefreshingResults}
-                      onClick={() => void handleRefreshResults()}
-                      className="px-3 py-1.5 text-xs font-semibold text-sky-200 bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-60 border border-sky-500/35 rounded-lg transition-colors flex items-center gap-1.5"
-                    >
-                      <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingResults ? 'animate-spin' : ''}`} />
-                      <span>{isRefreshingResults ? 'Comprobando...' : 'Comprobar resultados'}</span>
-                    </button>
                     <button
                       type="button"
                       onClick={() => { setActiveTab('sorteos'); setDrawMonthFilter('all'); setOnlyPrizesFilter(false); }}
@@ -2575,7 +2575,7 @@ export default function App() {
                   </div>
                 </div>
                 <div className="space-y-3">
-                  {upcomingDraws.map((draw) => renderDrawCard(draw, false))}
+                  {inPlayDraws.map((draw) => renderDrawCard(draw, false))}
                 </div>
               </section>
             )}
@@ -2830,7 +2830,7 @@ export default function App() {
                 <p className="text-sm text-slate-400 break-words">Todas nuestras apuestas jugadas por fecha: cada línea del boleto es una apuesta de 1 € (boletos de 4 o 5 apuestas). Lo que coincide con la oficial aparece en verde. Los sorteos de lunes, jueves y sábado se comprueban automáticamente desde las 22:00.</p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                {(isAdmin || upcomingDraws.length > 0) && (
+                {(isAdmin || inPlayDraws.length > 0 || duePendingDraws.length > 0) && (
                   <button
                     onClick={() => void handleRefreshResults()}
                     disabled={isRefreshingResults}
@@ -2847,6 +2847,23 @@ export default function App() {
                 )}
               </div>
             </div>
+
+            {duePendingDraws.length > 0 && (
+              <div className="bg-sky-950/35 border border-sky-500/35 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-sky-200 leading-relaxed">
+                  Hay <strong className="text-white">{duePendingDraws.length}</strong> sorteo{duePendingDraws.length === 1 ? '' : 's'} ya celebrado{duePendingDraws.length === 1 ? '' : 's'} pendiente{duePendingDraws.length === 1 ? '' : 's'} de combinación oficial.
+                </p>
+                <button
+                  type="button"
+                  disabled={isRefreshingResults}
+                  onClick={() => void handleRefreshResults()}
+                  className="px-3 py-1.5 text-xs font-semibold text-sky-200 bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-60 border border-sky-500/35 rounded-lg transition-colors flex items-center gap-1.5 shrink-0"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingResults ? 'animate-spin' : ''}`} />
+                  <span>{isRefreshingResults ? 'Comprobando...' : 'Comprobar ahora'}</span>
+                </button>
+              </div>
+            )}
 
             <div className="min-w-0 overflow-hidden bg-slate-950/60 border border-slate-800 rounded-xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
               <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0 w-full sm:w-auto">

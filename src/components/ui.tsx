@@ -133,11 +133,12 @@ export function CombinationBalls({ combination, large = false, compareWith, tone
 }
 
 /** Muestra todas las apuestas jugadas (una por línea del boleto) frente a la oficial. */
-export function CombinationComparison({ bets, official, jokerPlayed, large = false }: {
+export function CombinationComparison({ bets, official, jokerPlayed, large = false, isPastDraw = false }: {
   bets: BetLine[];
   official?: WinningCombination;
   jokerPlayed?: boolean;
   large?: boolean;
+  isPastDraw?: boolean;
 }) {
   const size = large ? 'w-7 h-7 text-xs' : 'w-6 h-6 text-xs';
   const matchedNumbers = new Set(official?.numbers ?? []);
@@ -242,7 +243,11 @@ export function CombinationComparison({ bets, official, jokerPlayed, large = fal
       {official ? (
         <CombinationBalls combination={official} compareWith={allOurs} large={large} tone="official" showJoker={jokerPlayed === true} />
       ) : (
-        <span className="text-[11px] text-slate-500 italic">Pendiente de celebración / publicación (lunes, jueves y sábados desde las 22:00).</span>
+        <span className="text-[11px] text-slate-500 italic">
+          {isPastDraw
+            ? 'Sorteo ya celebrado · Pendiente de publicación oficial.'
+            : 'Pendiente de celebración / publicación (lunes, jueves y sábados desde las 22:00).'}
+        </span>
       )}
     </div>
   );

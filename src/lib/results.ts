@@ -148,6 +148,18 @@ function splitDateRange(fromDate: string, toDate: string, maxDays = 180): Array<
   return chunks;
 }
 
+const FETCH_TIMEOUT_MS = 6000;
+
+async function fetchWithTimeout(url: string, init: RequestInit): Promise<Response> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Descarga un rango del servicio oficial. `complete` indica si todos los tramos respondieron. */
 async function fetchSelaeRange(fromDate: string, toDate: string): Promise<{ results: Map<string, WinningCombination>; complete: boolean }> {
   const results = new Map<string, WinningCombination>();
@@ -156,7 +168,7 @@ async function fetchSelaeRange(fromDate: string, toDate: string): Promise<{ resu
   const responses = await Promise.allSettled(
     chunks.map(async ([from, to]) => {
       const url = `${SELAE_RESULTS_URL}?game_id=LAPR&fechaInicioInclusiva=${from.replace(/-/g, '')}&fechaFinInclusiva=${to.replace(/-/g, '')}`;
-      const response = await fetch(url, { headers: SELAE_HEADERS, cache: 'no-store' });
+      const response = await fetchWithTimeout(url, { headers: SELAE_HEADERS, cache: 'no-store' });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data: unknown = await response.json();
       // SELAE responde {} cuando el tramo no tiene sorteos (p. ej. un viernes).
@@ -205,7 +217,7 @@ async function fetchLoteriasComRange(fromDate: string, toDate: string): Promise<
   const merged = new Map<string, WinningCombination>();
   const responses = await Promise.allSettled(
     years.map(async (year) => {
-      const response = await fetch(`https://www.loterias.com/la-primitiva/resultados/${year}?_ts=${Date.now()}`, {
+      const response = await fetchWithTimeout(`https://www.loterias.com/la-primitiva/resultados/${year}?_ts=${Date.now()}`, {
         headers: {
           'user-agent': SELAE_HEADERS['user-agent'],
           accept: 'text/html,application/xhtml+xml,*/*;q=0.8',
@@ -236,7 +248,7 @@ async function fetchPrimitivaRange(fromDate: string, toDate: string): Promise<Ma
   const merged = new Map<string, WinningCombination>();
   const responses = await Promise.allSettled(
     years.map(async (year) => {
-      const response = await fetch(`${resultsUrlForYear(year)}?_ts=${Date.now()}`, {
+      const response = await fetchWithTimeout(`${resultsUrlForYear(year)}?_ts=${Date.now()}`, {
         headers: { 'user-agent': SELAE_HEADERS['user-agent'] },
         cache: 'no-store',
       });
@@ -269,14 +281,28 @@ async function fetchOfficialRange(fromDate: string, toDate: string): Promise<Map
   return new Map([...loteriasCom, ...laprimitivaInfo, ...selae.results]);
 }
 
+/** Un sorteo ya ha pasado su hora de celebración si su fecha es anterior a hoy en Madrid o es hoy desde las 21:50. */
+export function isDrawDueForOfficial(
+  draw: Pick<SyndicateData['draws'][number], 'date' | 'officialCombination'>,
+  now = new Date(),
+): boolean {
+  if (draw.officialCombination) return false;
+  const { dateKey, hour, minute } = madridDateTime(now);
+  return draw.date < dateKey || (draw.date === dateKey && (hour >= 22 || (hour === 21 && minute >= 50)));
+}
+
+/** Un boleto sólo sigue «en juego» si aún no tiene combinación oficial y su sorteo no ha pasado. */
+export function isDrawInPlay(
+  draw: Pick<SyndicateData['draws'][number], 'date' | 'officialCombination'>,
+  now = new Date(),
+): boolean {
+  if (draw.officialCombination) return false;
+  return !isDrawDueForOfficial(draw, now);
+}
+
 /** Sorteos ya celebrados (fecha pasada o de hoy desde las 21:50 en Madrid) sin combinación oficial. */
 export function dueDrawsWithoutOfficial(syndicate: SyndicateData, now = new Date()): SyndicateData['draws'] {
-  const { dateKey, hour, minute } = madridDateTime(now);
-  return syndicate.draws.filter(
-    (draw) =>
-      !draw.officialCombination &&
-      (draw.date < dateKey || (draw.date === dateKey && (hour >= 22 || (hour === 21 && minute >= 50)))),
-  );
+  return syndicate.draws.filter((draw) => isDrawDueForOfficial(draw, now));
 }
 
 export function hasDueDrawsWithoutOfficial(syndicate: SyndicateData, now = new Date()): boolean {
