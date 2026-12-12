@@ -1,6 +1,7 @@
 /* Service worker con actualización inmediata (network-first para HTML, JS y CSS). */
 
-const CACHE_NAME = 'primitiva-temes-shell-v26';
+const CACHE_NAME = 'primitiva-temes-shell-v27';
+npm run deploy
 const APP_SHELL = [
   '/manifest.webmanifest',
   '/icons/icon-192.png',

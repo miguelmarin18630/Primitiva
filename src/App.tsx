@@ -39,6 +39,8 @@ import { HomeScreen } from './components/HomeScreen';
 import { TicketsScreen } from './components/TicketsScreen';
 import { FeesScreen } from './components/FeesScreen';
 import { MoreScreen } from './components/MoreScreen';
+import { SWUpdateBanner } from './components/SWUpdateBanner';
+import { useServiceWorkerUpdate } from './hooks/useServiceWorkerUpdate';
 
 /** Destinos de navegación principal (4 grupos). Cada uno mapea a una o varias pestañas internas. */
 type Screen = 'home' | 'tickets' | 'fees' | 'more';
@@ -107,6 +109,9 @@ export default function App() {
     window.setTimeout(() => setToasts((prev) => prev.filter((t) => t.id !== id)), 4500);
   }, []);
   const removeToast = useCallback((id: string) => setToasts((prev) => prev.filter((t) => t.id !== id)), []);
+
+  // Service Worker update detection
+  const { updateAvailable, refreshing: swRefreshing, applyUpdate, dismissUpdate } = useServiceWorkerUpdate(showToast);
 
   const onAuthError = useCallback(() => {
     updateAuth(null);
@@ -3824,6 +3829,12 @@ export default function App() {
         <span className="font-medium text-slate-500">@Miguel Marín</span>
       </footer>
 
+      <SWUpdateBanner
+        updateAvailable={updateAvailable}
+        refreshing={swRefreshing}
+        onApply={applyUpdate}
+        onDismiss={dismissUpdate}
+      />
       <ToastStack toasts={toasts} onRemove={removeToast} />
     </div>
   );
