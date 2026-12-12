@@ -2365,7 +2365,7 @@ export default function App() {
         )}
 
         {/* ================= CUOTAS (fees) ================= */}
-        {(activeScreen === 'fees' && activeTab === 'cuotas') && (
+        {(activeScreen === 'fees' && (activeTab === 'cuotas' || activeTab === 'socios')) && (
           <div className="space-y-6 min-w-0">
             <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
               <div className="min-w-0">
