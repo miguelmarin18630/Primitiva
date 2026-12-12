@@ -3827,6 +3827,8 @@ export default function App() {
 
       <footer className="mt-auto border-t border-slate-800/80 bg-slate-950/60 px-4 py-3 text-center text-[11px] text-slate-600">
         <span className="font-medium text-slate-500">@Miguel Marín</span>
+        <span className="mx-2 text-slate-600">·</span>
+        <span className="font-mono text-slate-400">v{__APP_VERSION__}</span>
       </footer>
 
       <SWUpdateBanner

@@ -2,12 +2,19 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 
 const projectRoot = import.meta.dirname;
+const pkg = JSON.parse(fs.readFileSync(path.resolve(projectRoot, 'package.json'), 'utf-8'));
 
-export default defineConfig(() => ({
-  plugins: [
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, projectRoot, '');
+  return {
+    define: {
+      __APP_VERSION__: JSON.stringify(pkg.version),
+      __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
+    },
+    plugins: [
     react(),
     tailwindcss(),
     // Los recursos generados que vivan en src/assets (fuera del grafo de imports)
@@ -62,4 +69,5 @@ export default defineConfig(() => ({
       ignored: ['**/*.tmp', '**/node_modules/**', '**/.git/**'],
     },
   },
-}));
+};
+});
