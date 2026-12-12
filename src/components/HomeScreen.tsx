@@ -140,7 +140,7 @@ export function HomeScreen({
           <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 group-hover:scale-110 transition-transform shrink-0">
             <Calendar className="w-4 h-4" />
           </div>
-          <div className="text-base font-bold text-white break-words min-w-0">Boletos y sorteos ({syndicate.draws.length})</div>
+          <div className="text-base font-bold text-white break-words min-w-0">Boletos y sorteos</div>
           <div className="text-xs text-slate-400 break-words min-w-0">Ver todas las apuestas jugadas, fotos de boletos y combinaciones oficiales.</div>
         </button>
 
