@@ -68,10 +68,68 @@ article {
   animation: fadeIn 0.18s ease-out forwards;
 }
 
+@keyframes partyPop {
+  0% {
+    opacity: 0;
+    transform: scale(0.84) translateY(18px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.03) translateY(-2px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-partyPop {
+  animation: partyPop 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes confettiFallRight {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(38px, 110vh, 0) rotate(540deg);
+    opacity: 0;
+  }
+}
+
+@keyframes confettiFallLeft {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+    opacity: 1;
+  }
+  85% {
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(-38px, 110vh, 0) rotate(-540deg);
+    opacity: 0;
+  }
+}
+
+.confetti-drift-right {
+  animation: confettiFallRight 3.6s linear infinite;
+}
+
+.confetti-drift-left {
+  animation: confettiFallLeft 3.6s linear infinite;
+}
+
 /* Quien pida menos movimiento en el sistema ve las mismas pantallas sin animaciones. */
 @media (prefers-reduced-motion: reduce) {
   .animate-toast,
-  .animate-fadeIn {
+  .animate-fadeIn,
+  .animate-partyPop,
+  .confetti-drift-right,
+  .confetti-drift-left {
     animation: none;
   }
 }

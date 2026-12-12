@@ -1,11 +1,13 @@
 import { Camera, Edit2, ImageIcon, Sparkles, Trash2 } from 'lucide-react';
 import type { DrawRecord } from '../data/initialSyndicateData';
-import { drawBetLines, money } from '../lib/finance';
+import { drawBetLines, evaluateDrawPrize, money } from '../lib/finance';
+import { isDrawDueForOfficial } from '../lib/results';
 import { CombinationComparison } from './ui';
 
 interface DrawCardProps {
   draw: DrawRecord;
   compact?: boolean;
+  highlighted?: boolean;
   canUploadTicket: boolean;
   isAdmin: boolean;
   canDelete: boolean;
@@ -19,13 +21,24 @@ interface DrawCardProps {
 
 /** Misma tarjeta para el resumen y para la vista completa de sorteos. */
 export function DrawCard({
-  draw, compact = false, canUploadTicket, isAdmin, canDelete, isExtracting = false,
+  draw, compact = false, highlighted = false, canUploadTicket, isAdmin, canDelete, isExtracting = false,
   onViewTicket, onUploadTicket, onExtractFromTicket, onEditCombination, onDelete,
 }: DrawCardProps) {
   const bets = drawBetLines(draw);
+  const prizeEval = evaluateDrawPrize(draw);
+  const hasUnpricedVariablePrize = prizeEval.variableCategories.length > 0 && draw.prizeWon <= prizeEval.fixedPrize;
+  const hasPrize = draw.prizeWon > 0 || hasUnpricedVariablePrize;
+  const isPastPending = !draw.officialCombination && isDrawDueForOfficial(draw);
   return (
     <div
-      className={`min-w-0 w-full overflow-hidden ${draw.prizeWon > 0 ? 'border-amber-500/40 bg-amber-950/10' : 'border-slate-800 bg-slate-900/60 hover:border-slate-700'} ${compact ? 'p-3.5 sm:p-4 rounded-xl' : 'p-3.5 sm:p-5 rounded-2xl'} border transition-colors flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3`}
+      id={`draw-card-${draw.id}`}
+      className={`min-w-0 w-full overflow-hidden ${
+        highlighted
+          ? 'border-amber-400 bg-amber-950/25 ring-2 ring-amber-400/70 shadow-lg shadow-amber-500/15'
+          : hasPrize
+            ? 'border-amber-500/40 bg-amber-950/10'
+            : 'border-slate-800 bg-slate-900/60 hover:border-slate-700'
+      } ${compact ? 'p-3.5 sm:p-4 rounded-xl' : 'p-3.5 sm:p-5 rounded-2xl'} border transition-all flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3`}
     >
       <div className="space-y-2 flex-1 min-w-0 w-full">
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-xs">
@@ -37,8 +50,19 @@ export function DrawCard({
               +{money(draw.prizeWon)}
             </span>
           )}
+          {hasUnpricedVariablePrize && (
+            <span className="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold border border-emerald-500/40">
+              ¡{prizeEval.variableCategories.join(', ')}!
+            </span>
+          )}
           {draw.status === 'pendiente' && (
-            <span className="px-2 py-0.5 rounded bg-slate-700/60 text-slate-300 border border-slate-600">Pendiente</span>
+            <span className={`px-2 py-0.5 rounded border ${
+              isPastPending
+                ? 'bg-slate-800/80 text-slate-300 border-slate-600'
+                : 'bg-amber-500/15 text-amber-300 border-amber-500/35'
+            }`}>
+              {isPastPending ? 'Resultado pendiente' : 'En juego'}
+            </span>
           )}
           {draw.createdBy === 'socio' && (
             <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-400 border border-slate-700">Apuesta de socio</span>
@@ -51,6 +75,7 @@ export function DrawCard({
             official={draw.officialCombination}
             jokerPlayed={draw.jokerPlayed}
             large={!compact}
+            isPastDraw={isPastPending}
           />
           {isAdmin && (
             <div className="flex gap-1 shrink-0">

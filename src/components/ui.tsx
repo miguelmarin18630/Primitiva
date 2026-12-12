@@ -133,19 +133,32 @@ export function CombinationBalls({ combination, large = false, compareWith, tone
 }
 
 /** Muestra todas las apuestas jugadas (una por línea del boleto) frente a la oficial. */
-export function CombinationComparison({ bets, official, jokerPlayed, large = false }: {
+export function CombinationComparison({ bets, official, jokerPlayed, large = false, isPastDraw = false }: {
   bets: BetLine[];
   official?: WinningCombination;
   jokerPlayed?: boolean;
   large?: boolean;
+  isPastDraw?: boolean;
 }) {
   const size = large ? 'w-7 h-7 text-xs' : 'w-6 h-6 text-xs';
   const matchedNumbers = new Set(official?.numbers ?? []);
-  const allOurs: WinningCombination | undefined = bets.length
-    ? { numbers: [...new Set(bets.flatMap((bet) => bet.numbers))], complementario: 0, reintegro: 0 }
-    : undefined;
   const uniqueReintegros = [...new Set(bets.map((bet) => bet.reintegro).filter((r): r is number => r !== undefined))];
   const sharedReintegro = uniqueReintegros.length === 1 ? uniqueReintegros[0] : undefined;
+  const anyReintegroMatchesOfficial = official !== undefined && bets.some((bet) => {
+    const effectiveR = bet.reintegro ?? sharedReintegro;
+    return effectiveR !== undefined && effectiveR === official.reintegro;
+  });
+  const anyComplementarioMatched = official !== undefined && bets.some((bet) => {
+    const hits = bet.numbers.filter((number) => matchedNumbers.has(number)).length;
+    return hits === 5 && bet.numbers.includes(official.complementario);
+  });
+  const allOurs: WinningCombination | undefined = bets.length
+    ? {
+      numbers: [...new Set(bets.flatMap((bet) => bet.numbers))],
+      complementario: anyComplementarioMatched && official ? official.complementario : 0,
+      reintegro: anyReintegroMatchesOfficial && official ? official.reintegro : -1,
+    }
+    : undefined;
   const jokerNotPlayed = jokerPlayed !== true;
 
   return (
@@ -157,6 +170,11 @@ export function CombinationComparison({ bets, official, jokerPlayed, large = fal
         <div className="space-y-1.5">
           {bets.map((bet) => {
             const aciertos = bet.numbers.filter((number) => matchedNumbers.has(number)).length;
+            const hasComplementario = official !== undefined && bet.numbers.includes(official.complementario);
+            const hasPrizeHits = aciertos >= 3;
+            const hitLabel = aciertos === 5 && hasComplementario
+              ? '5+C aciertos'
+              : `${aciertos} ${aciertos === 1 ? 'acierto' : 'aciertos'}`;
             return (
               <div key={bet.line} className="flex flex-wrap items-center gap-1.5">
                 <span className="w-5 shrink-0 font-mono text-[11px] font-bold text-amber-400">{bet.line}.</span>
@@ -178,14 +196,14 @@ export function CombinationComparison({ bets, official, jokerPlayed, large = fal
                     className={`${size} rounded-full bg-emerald-950 border border-emerald-500/40 text-emerald-300 flex items-center justify-center font-bold ${
                       official?.reintegro === bet.reintegro ? 'ring-2 ring-emerald-300 text-white' : ''
                     }`}
-                    title="Reintegro"
+                    title={official?.reintegro === bet.reintegro ? 'Reintegro premiado (1 €)' : 'Reintegro'}
                   >
                     R{bet.reintegro}
                   </span>
                 )}
                 {official && (
-                  <span className={`text-[10px] ml-0.5 ${aciertos >= 4 ? 'text-emerald-300 font-bold' : 'text-slate-500'}`}>
-                    {aciertos} aciertos
+                  <span className={`text-[10px] ml-0.5 ${hasPrizeHits ? 'text-emerald-300 font-bold' : 'text-slate-500'}`}>
+                    {hitLabel}{aciertos === 3 ? ' · 8 €' : ''}
                   </span>
                 )}
               </div>
@@ -196,11 +214,11 @@ export function CombinationComparison({ bets, official, jokerPlayed, large = fal
               {sharedReintegro !== undefined && (
                 <span
                   className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-950 border border-emerald-500/40 text-emerald-300 ${
-                    official?.reintegro === sharedReintegro ? 'ring-2 ring-emerald-300 text-white' : ''
+                    official?.reintegro === sharedReintegro ? 'ring-2 ring-emerald-300 bg-emerald-500/25 text-white' : ''
                   }`}
                   title={official?.reintegro === sharedReintegro ? 'Reintegro premiado (coincide con el oficial)' : 'Reintegro del boleto'}
                 >
-                  Reintegro: {sharedReintegro}
+                  Reintegro: {sharedReintegro}{official?.reintegro === sharedReintegro ? ' · ¡Premiado!' : ''}
                 </span>
               )}
               {jokerNotPlayed && (
@@ -225,7 +243,11 @@ export function CombinationComparison({ bets, official, jokerPlayed, large = fal
       {official ? (
         <CombinationBalls combination={official} compareWith={allOurs} large={large} tone="official" showJoker={jokerPlayed === true} />
       ) : (
-        <span className="text-[11px] text-slate-500 italic">Pendiente de celebración / publicación (se recupera a las 23:00).</span>
+        <span className="text-[11px] text-slate-500 italic">
+          {isPastDraw
+            ? 'Sorteo ya celebrado · Pendiente de publicación oficial.'
+            : 'Pendiente de celebración / publicación (lunes, jueves y sábados desde las 22:00).'}
+        </span>
       )}
     </div>
   );
@@ -245,7 +267,7 @@ export function ToastStack({ toasts, onRemove }: { toasts: Toast[]; onRemove: (i
     info: 'border-amber-500/40 shadow-amber-500/10',
   };
   return (
-    <div aria-live="polite" className="fixed bottom-4 left-4 right-4 sm:bottom-6 sm:left-auto sm:right-6 z-50 flex flex-col gap-2.5 max-w-sm pointer-events-none">
+    <div aria-live="polite" className="fixed bottom-4 left-4 right-4 sm:bottom-6 sm:left-auto sm:right-6 z-[70] flex flex-col gap-2.5 max-w-sm pointer-events-none">
       {toasts.map((toast) => (
         <div key={toast.id} className={`pointer-events-auto flex items-start gap-3 p-4 rounded-2xl border shadow-2xl backdrop-blur-md bg-slate-950/95 text-slate-100 animate-toast ${border[toast.type]}`}>
           <div className="shrink-0 mt-0.5">

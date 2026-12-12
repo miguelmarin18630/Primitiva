@@ -33,6 +33,7 @@ export function useSyncedSyndicate({ getAuth, onAuthError }: Options) {
   });
   const [permissions, setPermissions] = useState<Permissions>({ sociosCanAddBets: true });
   const [isSyncing, setIsSyncing] = useState(false);
+  const [hasSyncedFromServer, setHasSyncedFromServer] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState('');
   const [serverError, setServerError] = useState(false);
 
@@ -75,9 +76,14 @@ export function useSyncedSyndicate({ getAuth, onAuthError }: Options) {
         setSyndicate(normalized);
         markSynced();
       }
-      if (mountedRef.current) setServerError(false);
+      if (mountedRef.current) {
+        setServerError(false);
+        setHasSyncedFromServer(true);
+      }
     } catch {
-      if (mountedRef.current) setServerError(true);
+      if (mountedRef.current) {
+        setServerError(true);
+      }
     }
   }, [markSynced]);
 
@@ -123,9 +129,11 @@ export function useSyncedSyndicate({ getAuth, onAuthError }: Options) {
           markSynced();
           return true;
         } catch (error) {
-          dirtyRef.current = true;
+          const isLastPending = pendingRef.current <= 1;
+          dirtyRef.current = !isLastPending;
           if (mountedRef.current) setServerError(true);
           if (error instanceof AuthError) onAuthError();
+          if (isLastPending) void refresh();
           return false;
         } finally {
           pendingRef.current -= 1;
@@ -161,5 +169,5 @@ export function useSyncedSyndicate({ getAuth, onAuthError }: Options) {
     [getAuth, onAuthError],
   );
 
-  return { syndicate, permissions, isSyncing, lastSyncTime, serverError, commit, updatePermissions, refresh };
+  return { syndicate, permissions, isSyncing, hasSyncedFromServer, lastSyncTime, serverError, commit, updatePermissions, refresh };
 }
