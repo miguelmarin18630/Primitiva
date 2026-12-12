@@ -1,0 +1,342 @@
+import { Wallet, Users, DollarSign, ChartBar, Share2, Download, Upload, Sparkles, Settings2, Shield, Clock, ArrowDownRight, Trophy, Plus } from 'lucide-react';
+import type { SyndicateData, DistributionRecord, FixedQuery } from '../data/initialSyndicateData';
+import type { Totals } from '../lib/finance';
+import { money, perMember, formatDateShort, monthNameFromKey } from '../lib/finance';
+import { Modal } from './ui';
+import { useState, useMemo, useCallback, FormEvent } from 'react';
+
+interface MoreScreenProps {
+  syndicate: SyndicateData;
+  totals: Totals;
+  memberCount: number;
+  isAdmin: boolean;
+  activeMonth: string;
+  paidThisMonth: Set<string>;
+  onShare: () => void;
+  onExportData: () => void;
+  onImportData: (event: React.ChangeEvent<HTMLInputElement>) => void;
+  onExecuteDistribution: (event: React.FormEvent) => void;
+  onAddFixedQuery: (event: React.FormEvent) => void;
+  onDeleteFixedQuery: (id: string) => void;
+  onResetToRealData: () => void;
+  onToggleSociosAddBets: (value: boolean) => void;
+  onChangeAdminPin: (event: React.FormEvent) => void;
+  permissions: { sociosCanAddBets: boolean };
+}
+
+export function MoreScreen({
+  syndicate,
+  totals,
+  memberCount,
+  isAdmin,
+  activeMonth,
+  paidThisMonth,
+  onShare,
+  onExportData,
+  onImportData,
+  onExecuteDistribution,
+  onAddFixedQuery,
+  onDeleteFixedQuery,
+  onResetToRealData,
+  onToggleSociosAddBets,
+  onChangeAdminPin,
+  permissions,
+}: MoreScreenProps) {
+  const [showDistributeModal, setShowDistributeModal] = useState(false);
+  const [distributeType, setDistributeType] = useState<'premios' | 'caja' | 'custom'>('caja');
+  const [customDistributeAmount, setCustomDistributeAmount] = useState(50);
+  const [showFixedQueryModal, setShowFixedQueryModal] = useState(false);
+  const [fixedQueryForm, setFixedQueryForm] = useState({ title: '', description: '', result: '' });
+  const [showPermissionsModal, setShowPermissionsModal] = useState(false);
+  const [newPinInput, setNewPinInput] = useState('');
+  const [currentPinInput, setCurrentPinInput] = useState('');
+
+  const handleExecuteDistribution = useCallback((event: FormEvent) => {
+    event.preventDefault();
+    onExecuteDistribution(event);
+  }, [onExecuteDistribution]);
+
+  const handleAddFixedQuery = useCallback((event: FormEvent) => {
+    event.preventDefault();
+    onAddFixedQuery(event);
+  }, [onAddFixedQuery]);
+
+  const handleChangePin = useCallback((event: FormEvent) => {
+    event.preventDefault();
+    onChangeAdminPin(event);
+  }, [onChangeAdminPin]);
+
+  const distributeOptions = [
+    { type: 'premios' as const, label: 'Repartir solo premios', amount: totals.totalPremios, perMember: perMember(totals.totalPremios, memberCount), hint: `Quedan ${money(totals.totalCaja - totals.totalPremios)} en caja` },
+    { type: 'caja' as const, label: 'Liquidar toda la caja', amount: totals.totalCaja, perMember: perMember(totals.totalCaja, memberCount), hint: 'Caja a 0 €' },
+    { type: 'custom' as const, label: 'Importe personalizado', amount: customDistributeAmount, perMember: perMember(customDistributeAmount, memberCount), hint: 'Tú decides cuánto' },
+  ];
+
+  const recentDistributions = useMemo(
+    () => syndicate.distributions.slice(-4).reverse(),
+    [syndicate.distributions]
+  );
+
+  return (
+    <div className="space-y-6 min-w-0">
+      <div className="flex items-center justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-xl sm:text-2xl font-extrabold text-white break-words">Más opciones</h1>
+          <p className="text-sm text-slate-400 break-words">Caja, reparto, estadísticas, ajustes y herramientas.</p>
+        </div>
+        <button onClick={onShare} className="px-4 py-2 text-xs font-semibold text-emerald-300 bg-emerald-950/70 hover:bg-emerald-900 border border-emerald-700/60 rounded-xl flex items-center gap-1.5 shrink-0">
+          <Share2 className="w-4 h-4" /> Compartir resumen
+        </button>
+      </div>
+
+      {/* Sección Caja y Reparto */}
+      <section className="space-y-4">
+        <h2 className="text-lg font-bold text-white flex items-center gap-2"><Wallet className="w-5 h-5 text-amber-400" /> Caja y reparto</h2>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-4">
+            <div className="text-xs text-slate-400">Caja disponible</div>
+            <div className="text-2xl font-bold text-emerald-300">{money(totals.totalCaja)}</div>
+            <div className="text-xs text-slate-400">{totals.futureDrawsPossible} sorteos cubiertos</div>
+          </div>
+          <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-4">
+            <div className="text-xs text-slate-400">Premios sin repartir</div>
+            <div className="text-2xl font-bold text-amber-300">{money(totals.totalPremios)}</div>
+            <div className="text-xs text-slate-400">{money(perMember(totals.totalPremios, memberCount))} por socio</div>
+          </div>
+          <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-4">
+            <div className="text-xs text-slate-400">Total repartido</div>
+            <div className="text-2xl font-bold text-slate-300">{money(totals.totalDistribuido)}</div>
+            <div className="text-xs text-slate-400">{syndicate.distributions.length} repartos</div>
+          </div>
+          <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-4">
+            <div className="text-xs text-slate-400">Aportado históricamente</div>
+            <div className="text-2xl font-bold text-white">{money(totals.totalPagado)}</div>
+            <div className="text-xs text-slate-400">Extras: {money(totals.totalExtras)}</div>
+          </div>
+        </div>
+
+        {isAdmin && (
+          <button onClick={() => setShowDistributeModal(true)} className="w-full sm:w-auto px-4 py-2 text-xs font-semibold text-slate-950 bg-gradient-to-r from-amber-400 to-amber-500 rounded-xl hover:from-amber-300 hover:to-amber-400 transition-colors flex items-center justify-center gap-1.5 shadow-md">
+            <DollarSign className="w-4 h-4" /> Ejecutar reparto
+          </button>
+        )}
+
+        {/* Historial de repartos */}
+        {recentDistributions.length > 0 && (
+          <div className="bg-slate-950/60 border border-slate-800 rounded-2xl overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+              <h3 className="font-semibold text-white">Últimos repartos</h3>
+            </div>
+            <div className="divide-y divide-slate-800/50">
+              {recentDistributions.map((d) => (
+                <div key={d.id} className="px-4 py-3 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-2">
+                  <div>
+                    <div className="font-medium text-white">{d.type === 'premios' ? 'Premios' : d.type === 'caja' ? 'Caja completa' : 'Personalizado'}</div>
+                    <div className="text-xs text-slate-400">{formatDateShort(d.date)}</div>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <span className="font-bold text-amber-300 font-mono tabular-nums">{money(d.amount)}</span>
+                    <span className="text-xs text-slate-400">({money(d.perMember)}/socio)</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Sección Estadísticas y Herramientas */}
+      <section className="space-y-4">
+        <h2 className="text-lg font-bold text-white flex items-center gap-2"><ChartBar className="w-5 h-5 text-blue-400" /> Estadísticas y herramientas</h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <button className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm text-left">
+            <div className="w-9 h-9 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 group-hover:scale-110 transition-transform">
+              <Sparkles className="w-4 h-4" />
+            </div>
+            <div className="text-base font-bold text-white">Generador de apuestas</div>
+            <div className="text-xs text-slate-400">Sistemas reducidos, Gauss, pares/impares, antifechas...</div>
+          </button>
+          <button className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm text-left">
+            <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 group-hover:scale-110 transition-transform">
+              <ChartBar className="w-4 h-4" />
+            </div>
+            <div className="text-base font-bold text-white">Frecuencia de números</div>
+            <div className="text-xs text-slate-400">Histórico oficial completo, reintegros, complementarios</div>
+          </button>
+          <button className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm text-left">
+            <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 group-hover:scale-110 transition-transform">
+              <Trophy className="w-4 h-4" />
+            </div>
+            <div className="text-base font-bold text-white">Consultas fijas</div>
+            <div className="text-xs text-slate-400">{syndicate.fixedQueries.length} guardadas · Añadir nuevas</div>
+          </button>
+          <button className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm text-left">
+            <div className="w-9 h-9 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400 group-hover:scale-110 transition-transform">
+              <Settings2 className="w-4 h-4" />
+            </div>
+            <div className="text-base font-bold text-white">Asistente IA</div>
+            <div className="text-xs text-slate-400">Preguntas libres sobre la peña con contexto financiero</div>
+          </button>
+        </div>
+
+        {/* Consultas fijas */}
+        {(syndicate.fixedQueries.length > 0 || isAdmin) && (
+          <div className="bg-slate-950/60 border border-slate-800 rounded-2xl p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="font-semibold text-white">Consultas fijas ({syndicate.fixedQueries.length})</h3>
+              {isAdmin && <button onClick={() => setShowFixedQueryModal(true)} className="px-3 py-1.5 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg flex items-center gap-1"><Plus className="w-3.5 h-3.5" /> Añadir</button>}
+            </div>
+            {syndicate.fixedQueries.map((q) => (
+              <div key={q.id} className="bg-slate-900/50 border border-slate-800 rounded-xl p-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                <div className="min-w-0">
+                  <div className="font-medium text-white">{q.title}</div>
+                  <div className="text-xs text-slate-400">{q.description || 'Sin descripción'}</div>
+                  <div className="text-sm text-slate-300 mt-1 font-mono">{q.result}</div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button onClick={() => onShare} className="px-2.5 py-1.5 text-xs font-medium text-emerald-300 bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-700/60 rounded-lg transition-colors flex items-center gap-1.5"><Share2 className="w-3.5 h-3.5 text-emerald-400" /> Copiar</button>
+                  {isAdmin && <button onClick={() => onDeleteFixedQuery(q.id)} className="p-2 text-slate-400 hover:text-red-400 hover:bg-slate-800 rounded-xl transition-colors" title="Eliminar" aria-label="Eliminar"><span className="w-4 h-4">🗑</span></button>}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Sección Datos y Ajustes */}
+      <section className="space-y-4">
+        <h2 className="text-lg font-bold text-white flex items-center gap-2"><Settings2 className="w-5 h-5 text-slate-400" /> Datos y ajustes</h2>
+        <div className="bg-slate-950/60 border border-slate-800 rounded-2xl overflow-hidden">
+          <div className="divide-y divide-slate-800/50">
+            <button onClick={onExportData} className="w-full px-4 py-3 flex items-center justify-between hover:bg-slate-900/50 transition-colors text-left">
+              <div className="flex items-center gap-3"><Download className="w-5 h-5 text-slate-400" /><div><div className="font-medium text-white">Exportar copia de seguridad</div><div className="text-xs text-slate-400">Descargar JSON completo de la peña</div></div></div>
+              <span className="text-slate-400">🡒</span>
+            </button>
+            {isAdmin && (
+              <>
+                <label className="w-full px-4 py-3 flex items-center justify-between hover:bg-slate-900/50 transition-colors text-left cursor-pointer">
+                  <div className="flex items-center gap-3"><Upload className="w-5 h-5 text-slate-400" /><div><div className="font-medium text-white">Importar copia de seguridad</div><div className="text-xs text-slate-400">Restaurar desde archivo JSON</div></div></div>
+                  <input type="file" accept="application/json" onChange={onImportData} className="hidden" />
+                </label>
+                <button onClick={onResetToRealData} className="w-full px-4 py-3 flex items-center justify-between hover:bg-slate-900/50 transition-colors text-left text-rose-300">
+                  <div className="flex items-center gap-3"><span className="w-5 h-5 text-rose-400">↺</span><div><div className="font-medium">Restablecer a datos reales</div><div className="text-xs text-slate-400">Vuelve a la configuración inicial de la peña</div></div></div>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {isAdmin && (
+          <div className="bg-slate-950/60 border border-slate-800 rounded-2xl p-4 space-y-4">
+            <h3 className="font-semibold text-white flex items-center gap-2"><Shield className="w-5 h-5 text-amber-400" /> Permisos y seguridad</h3>
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="font-medium text-white">Socios pueden añadir boletos</div>
+                  <div className="text-xs text-slate-400">Si está activado, cualquier socio puede registrar sus apuestas y subir fotos</div>
+                </div>
+                <button
+                  onClick={() => onToggleSociosAddBets(!permissions.sociosCanAddBets)}
+                  className={`relative w-12 h-7 rounded-full transition-colors flex items-center pl-1 pr-1 ${
+                    permissions.sociosCanAddBets ? 'bg-emerald-500' : 'bg-slate-700'
+                  }`}
+                  role="switch"
+                  aria-checked={permissions.sociosCanAddBets}
+                >
+                  <span className={`w-5 h-5 rounded-full bg-white transition-transform ${
+                    permissions.sociosCanAddBets ? 'translate-x-full' : 'translate-x-0'
+                  }`} />
+                </button>
+              </div>
+              <button onClick={() => setShowPermissionsModal(true)} className="w-full px-4 py-2 text-xs font-semibold text-amber-300 bg-amber-950/70 hover:bg-amber-900 border border-amber-500/40 rounded-lg flex items-center justify-center gap-2">
+                <Shield className="w-3.5 h-3.5" /> Cambiar PIN de administrador
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Modals */}
+      {showDistributeModal && (
+        <Modal title="Ejecutar reparto" subtitle={`${memberCount} socios con derecho a reparto`} onClose={() => setShowDistributeModal(false)} width="max-w-md">
+          <form onSubmit={handleExecuteDistribution} className="space-y-4">
+            <div>
+              <label className="block text-xs text-slate-400 mb-2">Tipo de reparto</label>
+              <div className="space-y-2">
+                {distributeOptions.map((opt) => (
+                  <label key={opt.type} className={`flex items-center gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${distributeType === opt.type ? 'border-amber-500/40 bg-amber-500/10' : 'border-slate-800 hover:border-slate-700'}`}>
+                    <input type="radio" name="distributeType" value={opt.type} checked={distributeType === opt.type} onChange={() => setDistributeType(opt.type as 'premios' | 'caja' | 'custom')} className="sr-only" />
+                    <div className="w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${distributeType === opt.type ? 'border-amber-400 bg-amber-400' : 'border-slate-600'}">
+                      {distributeType === opt.type && <span className="w-2 h-2 rounded-full bg-slate-950" />}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="font-medium text-white">{opt.label}</div>
+                      <div className="text-xs text-slate-400">{opt.hint}</div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="font-bold text-amber-300 font-mono tabular-nums">{money(opt.amount)}</div>
+                      <div className="text-xs text-slate-400">({money(opt.perMember)}/socio)</div>
+                    </div>
+                  </label>
+                ))}
+              </div>
+            </div>
+            {distributeType === 'custom' && (
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Importe personalizado (€)</label>
+                <input type="number" step="0.01" min="0.01" max={totals.totalCaja} value={customDistributeAmount} onChange={(e) => setCustomDistributeAmount(Number(e.target.value))} className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-amber-500" />
+              </div>
+            )}
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setShowDistributeModal(false)} className="px-3 py-1.5 text-xs font-semibold text-slate-300 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg">Cancelar</button>
+              <button type="submit" className="px-3 py-1.5 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg">Ejecutar reparto</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {showFixedQueryModal && (
+        <Modal title="Nueva consulta fija" onClose={() => setShowFixedQueryModal(false)} width="max-w-md">
+          <form onSubmit={handleAddFixedQuery} className="space-y-4">
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Título</label>
+              <input type="text" value={fixedQueryForm.title} onChange={(e) => setFixedQueryForm({ ...fixedQueryForm, title: e.target.value })} className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-amber-500" placeholder="Ej: Números más salidos este año" />
+            </div>
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Descripción</label>
+              <textarea value={fixedQueryForm.description} onChange={(e) => setFixedQueryForm({ ...fixedQueryForm, description: e.target.value })} rows={2} className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-amber-500" placeholder="Opcional" />
+            </div>
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Resultado (texto listo para copiar)</label>
+              <textarea value={fixedQueryForm.result} onChange={(e) => setFixedQueryForm({ ...fixedQueryForm, result: e.target.value })} rows={4} className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-amber-500 font-mono text-sm" placeholder="Texto que se copiará al portapapeles..." />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setShowFixedQueryModal(false)} className="px-3 py-1.5 text-xs font-semibold text-slate-300 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg">Cancelar</button>
+              <button type="submit" className="px-3 py-1.5 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg">Guardar</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {showPermissionsModal && (
+        <Modal title="Cambiar PIN de administrador" subtitle="El PIN actual dejará de funcionar. Todas las sesiones se cerrarán." onClose={() => { setShowPermissionsModal(false); setNewPinInput(''); setCurrentPinInput(''); }} width="max-w-md">
+          <form onSubmit={handleChangePin} className="space-y-4">
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">PIN actual</label>
+              <input type="password" value={currentPinInput} onChange={(e) => setCurrentPinInput(e.target.value)} className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-amber-500" autoComplete="current-password" required />
+            </div>
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Nuevo PIN (mín. 4 caracteres)</label>
+              <input type="password" value={newPinInput} onChange={(e) => setNewPinInput(e.target.value)} className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-amber-500" autoComplete="new-password" minLength={4} required />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => { setShowPermissionsModal(false); setNewPinInput(''); setCurrentPinInput(''); }} className="px-3 py-1.5 text-xs font-semibold text-slate-300 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg">Cancelar</button>
+              <button type="submit" className="px-3 py-1.5 text-xs font-semibold text-white bg-rose-500 hover:bg-rose-400 rounded-lg">Cambiar PIN</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,327 @@
+import { Calendar, Plus, Settings2, Trash2, UserPlus, CheckCircle2, Clock, Share2 } from 'lucide-react';
+import type { SyndicateData, Member, MonthlyPaymentRecord, ExtraContribution } from '../data/initialSyndicateData';
+import { money, monthNameFromKey, formatDateShort, roundMoney, todayISO } from '../lib/finance';
+import { Modal } from './ui';
+import { useState, useMemo, useCallback, FormEvent, ChangeEvent } from 'react';
+
+interface FeesScreenProps {
+  syndicate: SyndicateData;
+  activeMonth: string;
+  selectedMonth: string;
+  isAdmin: boolean;
+  paidThisMonth: Set<string>;
+  latestMonth: string;
+  initialHistoricalPayments: MonthlyPaymentRecord[];
+  onMonthChange: (month: string) => void;
+  onAddMonth: (month: string) => void;
+  onTogglePayment: (memberId: string) => void;
+  onUpdateFee: (fee: number) => void;
+  onAddExtra: (extra: Omit<ExtraContribution, 'id'>) => void;
+  onDeleteExtra: (extra: ExtraContribution) => void;
+  onAddMember: (member: Omit<Member, 'id' | 'totalPaid' | 'joinedDate' | 'isUpToDate' | 'balance' | 'paymentsHistory'>) => void;
+  onDeleteMember: (member: Member) => void;
+  onShare: () => void;
+  memberCount: number;
+}
+
+export function FeesScreen({
+  syndicate,
+  activeMonth,
+  selectedMonth,
+  isAdmin,
+  paidThisMonth,
+  latestMonth,
+  initialHistoricalPayments,
+  onMonthChange,
+  onAddMonth,
+  onTogglePayment,
+  onUpdateFee,
+  onAddExtra,
+  onDeleteExtra,
+  onAddMember,
+  onDeleteMember,
+  onShare,
+  memberCount,
+}: FeesScreenProps) {
+  const [showFeeModal, setShowFeeModal] = useState(false);
+  const [feeInput, setFeeInput] = useState(syndicate.monthlyFee);
+  const [showExtraModal, setShowExtraModal] = useState(false);
+  const [extraForm, setExtraForm] = useState({ memberOrConcept: '', amount: 3, date: todayISO(), notes: '' });
+  const [showMemberModal, setShowMemberModal] = useState(false);
+  const [newMemberForm, setNewMemberForm] = useState({ name: '', notes: '' });
+  const [newMonthInput, setNewMonthInput] = useState(() => todayISO().slice(0, 7));
+
+  const paymentsThisMonth = useMemo(
+    () => syndicate.monthlyPayments.filter((p) => p.month === activeMonth),
+    [syndicate.monthlyPayments, activeMonth]
+  );
+
+  const freshMoneyThisMonth = roundMoney(
+    paymentsThisMonth.filter((p) => !p.historical).reduce((acc, p) => acc + p.amount, 0)
+  );
+
+  const extrasThisMonth = useMemo(
+    () => syndicate.extraContributions.filter((e) => e.date.startsWith(activeMonth)),
+    [syndicate.extraContributions, activeMonth]
+  );
+
+  const handleAddMonth = useCallback((event: FormEvent) => {
+    event.preventDefault();
+    if (!isAdmin) return;
+    const key = newMonthInput.trim();
+    if (!/^\d{4}-\d{2}$/.test(key)) return;
+    if (syndicate.months.includes(key)) return;
+    onAddMonth(key);
+    setNewMonthInput(todayISO().slice(0, 7));
+  }, [isAdmin, newMonthInput, syndicate.months, onAddMonth]);
+
+  const handleUpdateFee = useCallback((event: FormEvent) => {
+    event.preventDefault();
+    if (!isAdmin) return;
+    const fee = roundMoney(Number(feeInput));
+    if (!Number.isFinite(fee) || fee <= 0) return;
+    onUpdateFee(fee);
+    setShowFeeModal(false);
+  }, [isAdmin, feeInput, onUpdateFee]);
+
+  const handleAddExtra = useCallback((event: FormEvent) => {
+    event.preventDefault();
+    if (!isAdmin) return;
+    const concept = extraForm.memberOrConcept.trim();
+    const amount = roundMoney(Number(extraForm.amount));
+    if (!concept || !Number.isFinite(amount) || amount <= 0) return;
+    onAddExtra({ ...extraForm, memberOrConcept: concept, amount });
+    setShowExtraModal(false);
+    setExtraForm({ memberOrConcept: '', amount: 3, date: todayISO(), notes: '' });
+  }, [isAdmin, extraForm, onAddExtra]);
+
+  const handleAddMember = useCallback((event: FormEvent) => {
+    event.preventDefault();
+    if (!isAdmin) return;
+    const name = newMemberForm.name.trim();
+    if (!name) return;
+    if (syndicate.members.some((m) => m.name.toLocaleLowerCase() === name.toLocaleLowerCase())) return;
+    onAddMember({ name, notes: newMemberForm.notes.trim() });
+    setShowMemberModal(false);
+    setNewMemberForm({ name: '', notes: '' });
+  }, [isAdmin, newMemberForm, syndicate.members, onAddMember]);
+
+  return (
+    <div className="space-y-6 min-w-0">
+      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        <div className="min-w-0">
+          <h1 className="text-xl sm:text-2xl font-extrabold text-white break-words">Cuotas y socios</h1>
+          <p className="text-sm text-slate-400 break-words">
+            Tablero de {monthNameFromKey(activeMonth)}: verde = pagada, rojo = pendiente. Cuota actual: <strong className="text-amber-300">{money(syndicate.monthlyFee)}</strong> por socio.
+          </p>
+        </div>
+        {isAdmin && (
+          <>
+            <button onClick={() => { setFeeInput(syndicate.monthlyFee); setShowFeeModal(true); }} className="px-4 py-2 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-md flex items-center gap-1.5 shrink-0">
+              <Settings2 className="w-4 h-4" /> Modificar cuota
+            </button>
+            <button onClick={() => setShowExtraModal(true)} className="px-4 py-2 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-xl shadow-md flex items-center gap-1.5 shrink-0">
+              <Plus className="w-4 h-4" /> Aportación extra
+            </button>
+            <button onClick={() => setShowMemberModal(true)} className="px-4 py-2 text-xs font-semibold text-white bg-blue-500 hover:bg-blue-400 rounded-xl shadow-md flex items-center gap-1.5 shrink-0">
+              <UserPlus className="w-4 h-4" /> Nuevo socio
+            </button>
+          </>
+        )}
+      </div>
+
+      {/* Selector de mes */}
+      <div className="flex flex-wrap items-center gap-3">
+        <select
+          value={selectedMonth}
+          onChange={(e) => onMonthChange(e.target.value)}
+          className="px-3 py-2 text-sm bg-slate-900 border border-slate-700 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-amber-500 flex-1 min-w-[180px]"
+        >
+          {syndicate.months.map((m) => (
+            <option key={m} value={m}>{monthNameFromKey(m)}</option>
+          ))}
+        </select>
+        {isAdmin && (
+          <form onSubmit={handleAddMonth} className="flex items-center gap-2">
+            <input
+              type="month"
+              value={newMonthInput}
+              onChange={(e) => setNewMonthInput(e.target.value)}
+              className="px-3 py-2 text-sm bg-slate-900 border border-slate-700 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
+            />
+            <button type="submit" className="px-3 py-2 text-xs font-semibold text-white bg-emerald-500 hover:bg-emerald-400 rounded-lg flex items-center gap-1">
+              <Plus className="w-3.5 h-3.5" /> Añadir mes
+            </button>
+          </form>
+        )}
+      </div>
+
+      {/* Resumen del mes */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-4">
+          <div className="text-xs text-slate-400">Cuota del mes</div>
+          <div className="text-2xl font-bold text-amber-300">{money(syndicate.monthlyFee)}</div>
+        </div>
+        <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-4">
+          <div className="text-xs text-slate-400">Pagados</div>
+          <div className="text-2xl font-bold text-emerald-300">{paidThisMonth.size} / {syndicate.members.length}</div>
+        </div>
+        <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-4">
+          <div className="text-xs text-slate-400">Cuotas nuevas</div>
+          <div className="text-2xl font-bold text-white">{money(freshMoneyThisMonth)}</div>
+        </div>
+        <div className="bg-slate-950/60 border border-slate-800 rounded-xl p-4">
+          <div className="text-xs text-slate-400">Extras este mes</div>
+          <div className="text-2xl font-bold text-amber-300">{money(extrasThisMonth.reduce((s, e) => s + e.amount, 0))}</div>
+        </div>
+      </div>
+
+      {/* Tabla de socios */}
+      <div className="bg-slate-950/60 border border-slate-800 rounded-2xl overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-left" role="table">
+            <thead>
+              <tr className="border-b border-slate-800 bg-slate-900/50">
+                <th className="px-4 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wider">Socio</th>
+                <th className="px-4 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wider">Estado</th>
+                <th className="px-4 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wider">Importe</th>
+                <th className="px-4 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wider">Fecha</th>
+                {isAdmin && <th className="px-4 py-3 text-xs font-semibold text-slate-400 uppercase tracking-wider">Acción</th>}
+              </tr>
+            </thead>
+            <tbody>
+              {syndicate.members.map((member) => {
+                const paid = paidThisMonth.has(member.id);
+                const payment = syndicate.monthlyPayments.find((p) => p.month === activeMonth && p.memberId === member.id);
+                const wasHistorical = initialHistoricalPayments.some((p) => p.month === activeMonth && p.memberId === member.id);
+                return (
+                  <tr key={member.id} className="border-b border-slate-800/50 hover:bg-slate-900/50">
+                    <td className="px-4 py-3 font-medium text-white">{member.name}</td>
+                    <td className="px-4 py-3">
+                      <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border whitespace-nowrap ${
+                        paid ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-rose-500/15 border-rose-500/40 text-rose-300'
+                      }`}>
+                        {paid ? <CheckCircle2 className="w-3.5 h-3.5 shrink-0" /> : <Clock className="w-3.5 h-3.5 shrink-0" />}
+                        {paid ? (wasHistorical ? 'Histórico' : `Pagado · ${money(payment?.amount ?? syndicate.monthlyFee)}`) : 'Pendiente'}
+                      </span>
+                    </td>
+                    <td className="px-4 py-3 text-slate-300 font-mono tabular-nums">{paid ? money(payment?.amount ?? syndicate.monthlyFee) : '—'}</td>
+                    <td className="px-4 py-3 text-slate-400 text-sm">{paid ? formatDateShort(payment?.date ?? todayISO()) : '—'}</td>
+                    {isAdmin && (
+                      <td className="px-4 py-3">
+                        <button
+                          onClick={() => onTogglePayment(member.id)}
+                          className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors flex items-center gap-1 ${
+                            paid
+                              ? 'bg-rose-500/15 text-rose-300 border border-rose-500/30 hover:bg-rose-500/25'
+                              : 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25'
+                          }`}
+                        >
+                          {paid ? <Clock className="w-3.5 h-3.5" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                          {paid ? 'Marcar pendiente' : 'Marcar pagado'}
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Aportaciones extras */}
+      {(syndicate.extraContributions.length > 0 || isAdmin) && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h3 className="text-lg font-bold text-white">Aportaciones extras</h3>
+            {isAdmin && <button onClick={() => setShowExtraModal(true)} className="px-3 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-lg flex items-center gap-1"><Plus className="w-3.5 h-3.5" /> Añadir</button>}
+          </div>
+          <div className="space-y-2">
+            {syndicate.extraContributions
+              .slice()
+              .sort((a, b) => b.date.localeCompare(a.date))
+              .map((extra) => (
+                <div key={extra.id} className="bg-slate-950/60 border border-slate-800 rounded-xl p-4 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3">
+                  <div className="min-w-0">
+                    <div className="font-medium text-white">{extra.memberOrConcept}</div>
+                    <div className="text-xs text-slate-400">{formatDateShort(extra.date)} · {extra.notes || 'Sin notas'}</div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="font-bold text-amber-300 font-mono tabular-nums">+{money(extra.amount)}</span>
+                    {isAdmin && (
+                      <button onClick={() => onDeleteExtra(extra)} className="p-2 text-slate-400 hover:text-red-400 hover:bg-slate-800 rounded-xl transition-colors" title="Eliminar" aria-label="Eliminar"><Trash2 className="w-4 h-4" /></button>
+                    )}
+                  </div>
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
+
+      {/* Modals */}
+      {showFeeModal && (
+        <Modal title="Modificar cuota mensual" subtitle={`Actual: ${money(syndicate.monthlyFee)} por socio`} onClose={() => setShowFeeModal(false)}>
+          <form onSubmit={handleUpdateFee} className="space-y-4">
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Nueva cuota (€)</label>
+              <input type="number" step="0.01" min="0" value={feeInput} onChange={(e) => setFeeInput(Number(e.target.value))} className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-amber-500" />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setShowFeeModal(false)} className="px-3 py-1.5 text-xs font-semibold text-slate-300 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg">Cancelar</button>
+              <button type="submit" className="px-3 py-1.5 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg">Guardar</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {showExtraModal && (
+        <Modal title="Nueva aportación extra" onClose={() => setShowExtraModal(false)}>
+          <form onSubmit={handleAddExtra} className="space-y-4">
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Socio o concepto</label>
+              <input type="text" value={extraForm.memberOrConcept} onChange={(e) => setExtraForm({ ...extraForm, memberOrConcept: e.target.value })} className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-amber-500" placeholder="Ej: LETI, reparación, etc." />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Importe (€)</label>
+                <input type="number" step="0.01" min="0.01" value={extraForm.amount} onChange={(e) => setExtraForm({ ...extraForm, amount: Number(e.target.value) })} className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-amber-500" />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Fecha</label>
+                <input type="date" value={extraForm.date} onChange={(e) => setExtraForm({ ...extraForm, date: e.target.value })} className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-amber-500" />
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Notas</label>
+              <textarea value={extraForm.notes} onChange={(e) => setExtraForm({ ...extraForm, notes: e.target.value })} rows={2} className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-amber-500" placeholder="Opcional" />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setShowExtraModal(false)} className="px-3 py-1.5 text-xs font-semibold text-slate-300 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg">Cancelar</button>
+              <button type="submit" className="px-3 py-1.5 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-lg">Guardar</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {showMemberModal && (
+        <Modal title="Nuevo socio" onClose={() => setShowMemberModal(false)}>
+          <form onSubmit={handleAddMember} className="space-y-4">
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Nombre</label>
+              <input type="text" value={newMemberForm.name} onChange={(e) => setNewMemberForm({ ...newMemberForm, name: e.target.value })} className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-amber-500" placeholder="Nombre del socio" />
+            </div>
+            <div>
+              <label className="block text-xs text-slate-400 mb-1">Notas</label>
+              <textarea value={newMemberForm.notes} onChange={(e) => setNewMemberForm({ ...newMemberForm, notes: e.target.value })} rows={2} className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-amber-500" placeholder="Opcional" />
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setShowMemberModal(false)} className="px-3 py-1.5 text-xs font-semibold text-slate-300 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg">Cancelar</button>
+              <button type="submit" className="px-3 py-1.5 text-xs font-semibold text-white bg-blue-500 hover:bg-blue-400 rounded-lg">Añadir</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </div>
+  );
+}

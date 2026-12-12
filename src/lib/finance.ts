@@ -19,6 +19,8 @@ export const roundMoney = (value: number): number =>
 
 export const money = (value: number): string => `${roundMoney(value).toFixed(2)} €`;
 
+export const perMember = (amount: number, count: number): number => roundMoney(amount / Math.max(1, count));
+
 const sum = (values: number[]): number => roundMoney(values.reduce((acc, n) => acc + (Number.isFinite(n) ? n : 0), 0));
 
 const numberOr = (value: unknown, fallback: number): number => {
