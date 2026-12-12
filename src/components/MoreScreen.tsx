@@ -47,6 +47,10 @@ export function MoreScreen({
   onToggleSociosAddBets,
   onChangeAdminPin,
   permissions,
+  onOpenBetCalculator,
+  onShowFrequentNumbers,
+  onShowReintegrosStudy,
+  onRunFixedQuery,
 }: MoreScreenProps) {
   const [showDistributeModal, setShowDistributeModal] = useState(false);
   const [distributeType, setDistributeType] = useState<'premios' | 'caja' | 'custom'>('caja');
