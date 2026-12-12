@@ -136,28 +136,28 @@ export function HomeScreen({
 
       {/* Quick actions */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-2 min-w-0">
-        <button onClick={() => onNavigate('tickets')} className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm">
-          <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 group-hover:scale-110 transition-transform">
+        <button onClick={() => onNavigate('tickets')} className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 group-hover:scale-110 transition-transform shrink-0">
             <Calendar className="w-4 h-4" />
           </div>
-          <div className="text-base font-bold text-white break-words">Boletos y sorteos ({syndicate.draws.length})</div>
-          <div className="text-xs text-slate-400 break-words">Ver todas las apuestas jugadas, fotos de boletos y combinaciones oficiales.</div>
+          <div className="text-base font-bold text-white break-words min-w-0">Boletos y sorteos ({syndicate.draws.length})</div>
+          <div className="text-xs text-slate-400 break-words min-w-0">Ver todas las apuestas jugadas, fotos de boletos y combinaciones oficiales.</div>
         </button>
 
-        <button onClick={() => onNavigate('fees')} className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm">
-          <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 group-hover:scale-110 transition-transform">
+        <button onClick={() => onNavigate('fees')} className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 group-hover:scale-110 transition-transform shrink-0">
             <Users className="w-4 h-4" />
           </div>
-          <div className="text-base font-bold text-white break-words">Cuotas y socios ({syndicate.members.length})</div>
-          <div className="text-xs text-slate-400 break-words">Control mensual de pagos por socio, registro de cuotas y aportaciones extras.</div>
+          <div className="text-base font-bold text-white break-words min-w-0">Cuotas y socios ({syndicate.members.length})</div>
+          <div className="text-xs text-slate-400 break-words min-w-0">Control mensual de pagos por socio, registro de cuotas y aportaciones extras.</div>
         </button>
 
-        <button onClick={() => onNavigate('more')} className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm">
-          <div className="w-9 h-9 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 group-hover:scale-110 transition-transform">
+        <button onClick={() => onNavigate('more')} className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 group-hover:scale-110 transition-transform shrink-0">
             <Wallet className="w-4 h-4" />
           </div>
-          <div className="text-base font-bold text-white break-words">Caja, reparto y estadísticas</div>
-          <div className="text-xs text-slate-400 break-words">Movimientos, simulación de reparto, herramientas IA y consultas fijas.</div>
+          <div className="text-base font-bold text-white break-words min-w-0">Caja, reparto y estadísticas</div>
+          <div className="text-xs text-slate-400 break-words min-w-0">Movimientos, simulación de reparto, herramientas IA y consultas fijas.</div>
         </button>
       </div>
 
