@@ -46,7 +46,7 @@ import { useServiceWorkerUpdate } from './hooks/useServiceWorkerUpdate';
 type Screen = 'home' | 'tickets' | 'fees' | 'more';
 /** Pestañas de contenido (7 originales, conservadas). */
 type Tab = 'resumen' | 'cuotas' | 'socios' | 'sorteos' | 'meses' | 'reparto' | 'ai';
-type BetStrategy = 'reduced' | 'gauss' | 'balanced' | 'highlow' | 'hot' | 'cold' | 'antidates';
+export type BetStrategy = 'reduced' | 'gauss' | 'balanced' | 'highlow' | 'hot' | 'cold' | 'antidates';
 
 const SCREENS: { id: Screen; label: string; icon: React.ReactNode; tabs: Tab[]; short: string }[] = [
   { id: 'home', label: 'Inicio', icon: <Calendar className="w-4 h-4" />, tabs: ['resumen'], short: 'Inicio' },

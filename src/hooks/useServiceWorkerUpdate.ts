@@ -1,5 +1,4 @@
 import { useEffect, useState, useCallback } from 'react';
-import { showToast } from '../components/ui'; // We'll import the toast function differently
 
 interface SWUpdateState {
   updateAvailable: boolean;
