@@ -2619,6 +2619,10 @@ export default function App() {
             onToggleSociosAddBets={handleToggleSociosAddBets}
             onChangeAdminPin={handleChangeAdminPin}
             permissions={permissions}
+            onOpenBetCalculator={openBetCalculator}
+            onShowFrequentNumbers={handleShowFrequentNumbers}
+            onShowReintegrosStudy={openReintegrosStudy}
+            onRunFixedQuery={handleRunFixedQuery}
           />
         )}
       </main>

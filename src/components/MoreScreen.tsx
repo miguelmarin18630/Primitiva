@@ -1,6 +1,7 @@
 import { Wallet, Users, DollarSign, ChartBar, Share2, Download, Upload, Sparkles, Settings2, Shield, Clock, ArrowDownRight, Trophy, Plus } from 'lucide-react';
 import type { SyndicateData, DistributionRecord, FixedQuery } from '../data/initialSyndicateData';
 import type { Totals } from '../lib/finance';
+import type { BetStrategy } from '../App';
 import { money, perMember, formatDateShort, monthNameFromKey } from '../lib/finance';
 import { Modal } from './ui';
 import { useState, useMemo, useCallback, FormEvent } from 'react';
@@ -22,6 +23,11 @@ interface MoreScreenProps {
   onToggleSociosAddBets: (value: boolean) => void;
   onChangeAdminPin: (event: React.FormEvent) => void;
   permissions: { sociosCanAddBets: boolean };
+  // Estadísticas y herramientas
+  onOpenBetCalculator: (strategy: BetStrategy) => void;
+  onShowFrequentNumbers: () => void;
+  onShowReintegrosStudy: () => void;
+  onRunFixedQuery: (query: FixedQuery) => void;
 }
 
 export function MoreScreen({
@@ -150,33 +156,45 @@ export function MoreScreen({
       <section className="space-y-4">
         <h2 className="text-lg font-bold text-white flex items-center gap-2"><ChartBar className="w-5 h-5 text-blue-400" /> Estadísticas y herramientas</h2>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <button className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm text-left">
+          <button
+            onClick={() => onOpenBetCalculator('reduced')}
+            className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm text-left"
+          >
             <div className="w-9 h-9 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 group-hover:scale-110 transition-transform">
               <Sparkles className="w-4 h-4" />
             </div>
             <div className="text-base font-bold text-white">Generador de apuestas</div>
             <div className="text-xs text-slate-400">Sistemas reducidos, Gauss, pares/impares, antifechas...</div>
           </button>
-          <button className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm text-left">
+          <button
+            onClick={onShowFrequentNumbers}
+            className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm text-left"
+          >
             <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 group-hover:scale-110 transition-transform">
               <ChartBar className="w-4 h-4" />
             </div>
             <div className="text-base font-bold text-white">Frecuencia de números</div>
             <div className="text-xs text-slate-400">Histórico oficial completo, reintegros, complementarios</div>
           </button>
-          <button className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm text-left">
+          <button
+            onClick={onShowReintegrosStudy}
+            className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm text-left"
+          >
             <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 group-hover:scale-110 transition-transform">
               <Trophy className="w-4 h-4" />
             </div>
-            <div className="text-base font-bold text-white">Consultas fijas</div>
-            <div className="text-xs text-slate-400">{syndicate.fixedQueries.length} guardadas · Añadir nuevas</div>
+            <div className="text-base font-bold text-white">Estudio de reintegros</div>
+            <div className="text-xs text-slate-400">Ranking de reintegros más frecuentes y rentabilidad</div>
           </button>
-          <button className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm text-left">
+          <button
+            onClick={() => onOpenBetCalculator('antidates')}
+            className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm text-left"
+          >
             <div className="w-9 h-9 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400 group-hover:scale-110 transition-transform">
               <Settings2 className="w-4 h-4" />
             </div>
-            <div className="text-base font-bold text-white">Asistente IA</div>
-            <div className="text-xs text-slate-400">Preguntas libres sobre la peña con contexto financiero</div>
+            <div className="text-base font-bold text-white">Antifechas (32-49)</div>
+            <div className="text-xs text-slate-400">Números que rara vez salen en fechas del calendario</div>
           </button>
         </div>
 
@@ -195,7 +213,7 @@ export function MoreScreen({
                   <div className="text-sm text-slate-300 mt-1 font-mono">{q.result}</div>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
-                  <button onClick={() => onShare} className="px-2.5 py-1.5 text-xs font-medium text-emerald-300 bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-700/60 rounded-lg transition-colors flex items-center gap-1.5"><Share2 className="w-3.5 h-3.5 text-emerald-400" /> Copiar</button>
+                  <button onClick={() => onRunFixedQuery(q)} className="px-2.5 py-1.5 text-xs font-medium text-emerald-300 bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-700/60 rounded-lg transition-colors flex items-center gap-1.5"><Share2 className="w-3.5 h-3.5 text-emerald-400" /> Copiar</button>
                   {isAdmin && <button onClick={() => onDeleteFixedQuery(q.id)} className="p-2 text-slate-400 hover:text-red-400 hover:bg-slate-800 rounded-xl transition-colors" title="Eliminar" aria-label="Eliminar"><span className="w-4 h-4">🗑</span></button>}
                 </div>
               </div>
