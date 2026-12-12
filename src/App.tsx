@@ -45,7 +45,7 @@ import { useServiceWorkerUpdate } from './hooks/useServiceWorkerUpdate';
 /** Destinos de navegación principal (4 grupos). Cada uno mapea a una o varias pestañas internas. */
 type Screen = 'home' | 'tickets' | 'fees' | 'more';
 /** Pestañas de contenido (7 originales, conservadas). */
-type Tab = 'resumen' | 'cuotas' | 'socios' | 'sorteos' | 'meses' | 'reparto' | 'ai';
+export type Tab = 'resumen' | 'cuotas' | 'socios' | 'sorteos' | 'meses' | 'reparto' | 'ai';
 export type BetStrategy = 'reduced' | 'gauss' | 'balanced' | 'highlow' | 'hot' | 'cold' | 'antidates';
 
 const SCREENS: { id: Screen; label: string; icon: React.ReactNode; tabs: Tab[]; short: string }[] = [
@@ -2623,6 +2623,7 @@ export default function App() {
             onShowFrequentNumbers={handleShowFrequentNumbers}
             onShowReintegrosStudy={openReintegrosStudy}
             onRunFixedQuery={handleRunFixedQuery}
+            activeTab={activeTab}
           />
         )}
       </main>
