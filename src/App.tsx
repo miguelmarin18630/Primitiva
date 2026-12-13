@@ -262,23 +262,24 @@ export default function App() {
 
   /** Aviso en pantalla para todos los jugadores cuando aparece un boleto nuevo.
    * Solo muestra la primera vez que entra cada socio después de añadir un boleto.
-   * Usa sessionStorage para recordar el último sorteo visto en esta sesión. */
+   * NO muestra aviso si el sorteo ya tiene combinación oficial o ya no está pendiente.
+   * Usa sessionStorage para recordar el último índice visto en esta sesión. */
   useEffect(() => {
     const ids = new Set(syndicate.draws.map((draw) => draw.id));
     if (knownDrawIdsRef.current === null) {
       knownDrawIdsRef.current = ids;
-      // Al iniciar, leer del sessionStorage el último índice visto
       try {
         const seen = sessionStorage.getItem('lastSeenDrawIndex');
         if (seen) knownDrawIdsRef.current = new Set(syndicate.draws.filter(d => d.index <= Number(seen)).map(d => d.id));
       } catch {}
       return;
     }
-    const fresh = syndicate.draws.filter((draw) => !knownDrawIdsRef.current!.has(draw.id));
+    // Solo considerar sorteos pendientes (sin combinación oficial) para avisar
+    const pendingDraws = syndicate.draws.filter(d => !d.officialCombination && d.status === 'pendiente');
+    const fresh = pendingDraws.filter((draw) => !knownDrawIdsRef.current!.has(draw.id));
     knownDrawIdsRef.current = ids;
     if (fresh.length === 0) return;
     const latest = [...fresh].sort((a, b) => b.index - a.index)[0];
-    // Solo avisar si el sorteo es más nuevo que el último visto en esta sesión
     const lastSeen = Number(sessionStorage.getItem('lastSeenDrawIndex') ?? '0');
     if (latest.index <= lastSeen) return;
     setNewDrawAlert(latest);
@@ -2388,9 +2389,14 @@ export default function App() {
             onChangeAdminPin={handleChangeAdminPin}
             permissions={permissions}
             onOpenBetCalculator={openBetCalculator}
-            onShowFrequentNumbers={handleShowFrequentNumbers}
             onShowReintegrosStudy={openReintegrosStudy}
+            onOpenStatsRange={() => setShowStatsRangeModal(true)}
             onRunFixedQuery={handleRunFixedQuery}
+            isLoadingStats={isLoadingStats}
+            statsFromDate={statsFromDate}
+            statsToDate={statsToDate}
+            analyzedDrawsCount={officialStats?.totalDraws ?? 0}
+            aiResponse={aiResponse}
             activeTab={activeTab}
           />
         )}

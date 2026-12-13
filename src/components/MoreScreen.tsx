@@ -26,9 +26,14 @@ interface MoreScreenProps {
   permissions: { sociosCanAddBets: boolean };
   // Estadísticas y herramientas
   onOpenBetCalculator: (strategy: BetStrategy) => void;
-  onShowFrequentNumbers: () => void;
   onShowReintegrosStudy: () => void;
+  onOpenStatsRange: () => void;
   onRunFixedQuery: (query: FixedQuery) => void;
+  isLoadingStats: boolean;
+  statsFromDate: string;
+  statsToDate: string;
+  analyzedDrawsCount: number;
+  aiResponse: string;
   // Sub-tab activo
   activeTab: Tab;
 }
@@ -51,9 +56,14 @@ export function MoreScreen({
   onChangeAdminPin,
   permissions,
   onOpenBetCalculator,
-  onShowFrequentNumbers,
   onShowReintegrosStudy,
+  onOpenStatsRange,
   onRunFixedQuery,
+  isLoadingStats,
+  statsFromDate,
+  statsToDate,
+  analyzedDrawsCount,
+  aiResponse,
   activeTab,
 }: MoreScreenProps) {
   const [showDistributeModal, setShowDistributeModal] = useState(false);
@@ -105,6 +115,54 @@ export function MoreScreen({
     () => computeMonthlyData(syndicate, totals),
     [syndicate, totals]
   );
+
+  const fixedTools: { title: string; description: string; action: () => void }[] = [
+    {
+      title: 'Sistema Reducido de Peña (Cobertura Matemática)',
+      description: 'Genera de 1 a 8 apuestas reducidas cubriendo combinaciones clave.',
+      action: () => onOpenBetCalculator('reduced'),
+    },
+    {
+      title: 'Suma Óptima (Campana de Gauss: 115–185)',
+      description: 'Genera apuestas dentro de la zona central de sumas más frecuente.',
+      action: () => onOpenBetCalculator('gauss'),
+    },
+    {
+      title: 'Fórmula de Oro (3 Pares / 3 Impares)',
+      description: 'Combina los números más frecuentes con equilibrio entre pares e impares.',
+      action: () => onOpenBetCalculator('balanced'),
+    },
+    {
+      title: 'Equilibrio Altos / Bajos y Decenas (3B + 3A)',
+      description: 'Combina 3 bolas bajas (1–24) y 3 altas (25–49) repartidas en varias decenas.',
+      action: () => onOpenBetCalculator('highlow'),
+    },
+    {
+      title: 'Calcula tu apuesta (Bolas Más Frecuentes)',
+      description: 'Genera de 1 a 8 apuestas con los números que más han salido en el periodo.',
+      action: () => onOpenBetCalculator('hot'),
+    },
+    {
+      title: 'Estrategia de Números Fríos (Atrasados)',
+      description: 'Genera apuestas con las bolas que menos han salido en el periodo seleccionado.',
+      action: () => onOpenBetCalculator('cold'),
+    },
+    {
+      title: 'Antifechas / Premios Menos Compartidos (32–49)',
+      description: 'Prioriza bolas por encima del 31 para evitar combinaciones de cumpleaños.',
+      action: () => onOpenBetCalculator('antidates'),
+    },
+    {
+      title: 'Estudio de Reintegros y Rentabilidad (0–9)',
+      description: 'Compara los reintegros del periodo elegido y copia el informe para WhatsApp.',
+      action: onShowReintegrosStudy,
+    },
+    {
+      title: 'Rango de fechas para estadísticas de números',
+      description: `Periodo activo: ${formatDateShort(statsFromDate)} al ${formatDateShort(statsToDate)} (${analyzedDrawsCount} sorteos). Cambia las fechas y consulta el Top 12.`,
+      action: onOpenStatsRange,
+    },
+  ];
 
   return (
     <div className="space-y-6 min-w-0">
@@ -223,48 +281,52 @@ export function MoreScreen({
           {/* Sección Estadísticas y Herramientas */}
           <section className="space-y-4">
             <h2 className="text-lg font-bold text-white flex items-center gap-2"><ChartBar className="w-5 h-5 text-blue-400" /> Estadísticas y herramientas</h2>
+            <p className="text-xs text-slate-400">Opciones fijas, sin consultas libres. Todas las estrategias permiten generar entre 1 y 8 apuestas.</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <button
-                onClick={() => onOpenBetCalculator('reduced')}
-                className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm text-left"
-              >
-                <div className="w-9 h-9 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 group-hover:scale-110 transition-transform">
-                  <Sparkles className="w-4 h-4" />
-                </div>
-                <div className="text-base font-bold text-white">Generador de apuestas</div>
-                <div className="text-xs text-slate-400">Sistemas reducidos, Gauss, pares/impares, antifechas...</div>
-              </button>
-              <button
-                onClick={onShowFrequentNumbers}
-                className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm text-left"
-              >
-                <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 group-hover:scale-110 transition-transform">
-                  <ChartBar className="w-4 h-4" />
-                </div>
-                <div className="text-base font-bold text-white">Frecuencia de números</div>
-                <div className="text-xs text-slate-400">Histórico oficial completo, reintegros, complementarios</div>
-              </button>
-              <button
-                onClick={onShowReintegrosStudy}
-                className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm text-left"
-              >
-                <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 group-hover:scale-110 transition-transform">
-                  <Trophy className="w-4 h-4" />
-                </div>
-                <div className="text-base font-bold text-white">Estudio de reintegros</div>
-                <div className="text-xs text-slate-400">Ranking de reintegros más frecuentes y rentabilidad</div>
-              </button>
-              <button
-                onClick={() => onOpenBetCalculator('antidates')}
-                className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm text-left"
-              >
-                <div className="w-9 h-9 rounded-xl bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400 group-hover:scale-110 transition-transform">
-                  <Settings2 className="w-4 h-4" />
-                </div>
-                <div className="text-base font-bold text-white">Antifechas (32-49)</div>
-                <div className="text-xs text-slate-400">Números que rara vez salen en fechas del calendario</div>
-              </button>
+              {fixedTools.map((tool, index) => (
+                <button
+                  key={tool.title}
+                  type="button"
+                  onClick={tool.action}
+                  disabled={isLoadingStats}
+                  className="min-w-0 bg-slate-950/60 border border-slate-800 hover:border-amber-500/50 hover:bg-slate-900 disabled:opacity-60 rounded-xl p-4 text-left transition-colors space-y-1.5"
+                >
+                  <div className="text-sm font-semibold text-white break-words">{index + 1}. {tool.title}</div>
+                  <div className="text-xs text-slate-400 break-words">{tool.description}</div>
+                </button>
+              ))}
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => setShowFixedQueryModal(true)}
+                  className="min-w-0 bg-slate-950/60 border border-slate-800 hover:border-amber-500/50 hover:bg-slate-900 rounded-xl p-4 text-left transition-colors space-y-1.5"
+                >
+                  <div className="text-sm font-semibold text-white">10. Añadir consulta personalizada</div>
+                  <div className="text-xs text-slate-400">Añade otra opción fija como administrador. Se guarda para todos los socios.</div>
+                </button>
+              )}
             </div>
+
+            {aiResponse && (
+              <div className="min-w-0 overflow-hidden bg-slate-950/80 border border-slate-800 rounded-2xl p-3.5 sm:p-5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-semibold text-amber-400 flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 shrink-0" /> Resultado copiado al portapapeles
+                  </div>
+                  <a
+                    href={`https://wa.me/?text=${encodeURIComponent(aiResponse)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-emerald-200 bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 transition-colors"
+                  >
+                    <Share2 className="w-3.5 h-3.5" /> Abrir en WhatsApp
+                  </a>
+                </div>
+                <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-3.5 sm:p-4 text-sm text-slate-200 leading-relaxed whitespace-pre-line break-words [overflow-wrap:anywhere]">
+                  {aiResponse}
+                </div>
+              </div>
+            )}
 
             {/* Consultas fijas */}
             {(syndicate.fixedQueries.length > 0 || isAdmin) && (
@@ -281,7 +343,7 @@ export function MoreScreen({
                       <div className="text-sm text-slate-300 mt-1 font-mono">{q.result}</div>
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
-                      <button onClick={() => onRunFixedQuery(q)} className="px-2.5 py-1.5 text-xs font-medium text-emerald-300 bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-700/60 rounded-lg transition-colors flex items-center gap-1.5"><Share2 className="w-3.5 h-3.5 text-emerald-400" /> Copiar</button>
+                      <button onClick={() => onRunFixedQuery(q)} className="px-2.5 py-1.5 text-xs font-medium text-emerald-300 bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-700/60 rounded-lg transition-colors flex items-center gap-1.5"><Share2 className="w-3.5 h-3.5 text-emerald-400" /> Ejecutar</button>
                       {isAdmin && <button onClick={() => onDeleteFixedQuery(q.id)} className="p-2 text-slate-400 hover:text-red-400 hover:bg-slate-800 rounded-xl transition-colors" title="Eliminar" aria-label="Eliminar"><span className="w-4 h-4">🗑</span></button>}
                     </div>
                   </div>
