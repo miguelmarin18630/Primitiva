@@ -139,18 +139,18 @@ export function ChristmasIntro({ onComplete, memberNames = [], duration = 4000 }
     return () => cancelAnimationFrame(animationRef.current!);
   }, [phase]);
 
-  // Iniciar fase reveal y controlar finalización - duración fija de 10 segundos
+  // Iniciar fase reveal y controlar finalización - duración fija de 8 segundos total
   useEffect(() => {
     const timer1 = setTimeout(() => {
       setPhase('reveal');
       namesStartedRef.current = true;
     }, 800);
 
-    // Completar después de 10 segundos total (800ms loading + 9200ms reveal)
+    // Completar a los 8 segundos exactos (800ms loading + 7100ms reveal)
     const timer2 = setTimeout(() => {
       setPhase('idle');
-      setTimeout(() => onComplete(), 300);
-    }, 10000);
+      setTimeout(() => onComplete(), 100);
+    }, 7900);
 
     return () => {
       clearTimeout(timer1);
