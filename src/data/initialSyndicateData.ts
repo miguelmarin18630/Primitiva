@@ -126,7 +126,7 @@ export const REAL_SYNDICATE_DATA: SyndicateData = {
       notes: "Aportación extra de LETI (no es una cuota mensual)"
     }
   ],
-  months: ["2026-11"],
+  months: ["2026-11", "2026-12"],
   monthlyPayments: [
     { id: "mp_2026-11_ana", month: "2026-11", memberId: "m_ana", amount: 5.0, date: "2026-11-01", historical: true },
     { id: "mp_2026-11_antonio", month: "2026-11", memberId: "m_antonio", amount: 5.0, date: "2026-11-01", historical: true },
@@ -138,6 +138,16 @@ export const REAL_SYNDICATE_DATA: SyndicateData = {
     { id: "mp_2026-11_sofia", month: "2026-11", memberId: "m_sofia", amount: 5.0, date: "2026-11-01", historical: true },
     { id: "mp_2026-11_jorge", month: "2026-11", memberId: "m_jorge", amount: 5.0, date: "2026-11-01", historical: true },
     { id: "mp_2026-11_joseramon", month: "2026-11", memberId: "m_joseramon", amount: 5.0, date: "2026-11-01", historical: true },
+    { id: "mp_2026-12_ana", month: "2026-12", memberId: "m_ana", amount: 5.0, date: "2026-12-01", historical: false },
+    { id: "mp_2026-12_antonio", month: "2026-12", memberId: "m_antonio", amount: 5.0, date: "2026-12-01", historical: false },
+    { id: "mp_2026-12_jacinto", month: "2026-12", memberId: "m_jacinto", amount: 5.0, date: "2026-12-01", historical: false },
+    { id: "mp_2026-12_juan", month: "2026-12", memberId: "m_juan", amount: 5.0, date: "2026-12-01", historical: false },
+    { id: "mp_2026-12_leti", month: "2026-12", memberId: "m_leti", amount: 5.0, date: "2026-12-01", historical: false },
+    { id: "mp_2026-12_miguel", month: "2026-12", memberId: "m_miguel", amount: 5.0, date: "2026-12-01", historical: false },
+    { id: "mp_2026-12_pablo", month: "2026-12", memberId: "m_pablo", amount: 5.0, date: "2026-12-01", historical: false },
+    { id: "mp_2026-12_sofia", month: "2026-12", memberId: "m_sofia", amount: 5.0, date: "2026-12-01", historical: false },
+    { id: "mp_2026-12_jorge", month: "2026-12", memberId: "m_jorge", amount: 5.0, date: "2026-12-01", historical: false },
+    { id: "mp_2026-12_joseramon", month: "2026-12", memberId: "m_joseramon", amount: 5.0, date: "2026-12-01", historical: false },
   ],
   members: [
     {

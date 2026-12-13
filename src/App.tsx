@@ -9,6 +9,7 @@ import {
   Download, ExternalLink, Eye, Plus, Share2, Shield,
   ShieldCheck, Sparkles, Trash2, Trophy, Unlock, Upload, Users,
   Image as ImageIcon,
+  Snowflake, TreePine,
 } from 'lucide-react';
 import {
   createInitialSyndicateData,
@@ -41,6 +42,8 @@ import { FeesScreen } from './components/FeesScreen';
 import { MoreScreen } from './components/MoreScreen';
 import { SWUpdateBanner } from './components/SWUpdateBanner';
 import { useServiceWorkerUpdate } from './hooks/useServiceWorkerUpdate';
+import { ChristmasIntro } from './components/ChristmasIntro';
+import { ChristmasSnowfall } from './components/ChristmasSnowfall';
 
 /** Destinos de navegación principal (4 grupos). Cada uno mapea a una o varias pestañas internas. */
 type Screen = 'home' | 'tickets' | 'fees' | 'more';
@@ -112,6 +115,21 @@ export default function App() {
 
   // Service Worker update detection
   const { updateAvailable, refreshing: swRefreshing, applyUpdate, dismissUpdate } = useServiceWorkerUpdate(showToast);
+
+  // Christmas intro state
+  const [showChristmasIntro, setShowChristmasIntro] = useState(true);
+  const [showSnowfall, setShowSnowfall] = useState(true);
+
+  // Hide intro after first visit (per session)
+  useEffect(() => {
+    const hasSeenIntro = sessionStorage.getItem('christmasIntroSeen');
+    if (hasSeenIntro) {
+      setShowChristmasIntro(false);
+    } else {
+      setShowChristmasIntro(true);
+      sessionStorage.setItem('christmasIntroSeen', 'true');
+    }
+  }, []);
 
   const onAuthError = useCallback(() => {
     updateAuth(null);
@@ -2095,9 +2113,17 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-slate-900 text-slate-100 flex flex-col font-sans">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-slate-900 text-slate-100 flex flex-col font-sans relative">
       <input type="file" ref={fileInputRef} accept="image/*" className="hidden" onChange={handleFileInputChange} />
       <input type="file" ref={importInputRef} accept="application/json" className="hidden" onChange={handleImportData} />
+
+      {/* Christmas Snowfall */}
+      <ChristmasSnowfall enabled={showSnowfall} intensity="medium" />
+
+      {/* Christmas Intro */}
+      {showChristmasIntro && (
+        <ChristmasIntro onComplete={() => setShowChristmasIntro(false)} duration={4500} />
+      )}
 
       {/* ---------- CABECERA FIJA ---------- */}
       <header className="sticky top-0 z-40 border-b border-slate-800 bg-slate-950/95 backdrop-blur pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
@@ -2105,11 +2131,17 @@ export default function App() {
           {/* Fila principal: Logo + Nombre completo de la peña + Acciones (en tablet/escritorio) */}
           <div className="flex items-center justify-between gap-3 min-w-0">
             <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
-              <img
-                src="/icons/icon-192.png"
-                alt={syndicate.name}
-                className="w-9 h-9 sm:w-11 sm:h-11 shrink-0 rounded-xl object-cover border border-amber-500/40 shadow-md shadow-amber-500/15"
-              />
+              <div className="relative">
+                <img
+                  src="/icons/icon-192.png"
+                  alt={syndicate.name}
+                  className="w-9 h-9 sm:w-11 sm:h-11 shrink-0 rounded-xl object-cover border border-amber-500/40 shadow-md shadow-amber-500/15"
+                />
+                {/* Mini decoración navideña en el logo */}
+                <div className="absolute -top-1 -right-1 w-6 h-6 sm:w-7 sm:h-7">
+                  <TreePine className="w-full h-full text-emerald-400/80 animate-bounce-gentle drop-shadow-sm" />
+                </div>
+              </div>
               <div className="min-w-0 flex-1">
                 <div className="text-[15px] sm:text-lg font-extrabold tracking-tight text-white leading-tight break-words">
                   {syndicate.name}
@@ -2176,6 +2208,20 @@ export default function App() {
                   <span>{isAdmin ? 'Nuevo Boleto' : 'Añadir Mi Boleto'}</span>
                 </button>
               )}
+
+              {/* Toggle nieve navideña */}
+              <button
+                onClick={() => setShowSnowfall(!showSnowfall)}
+                className={`h-9 w-9 rounded-lg transition-colors flex items-center justify-center shrink-0 ${
+                  showSnowfall
+                    ? 'bg-sky-500/15 text-sky-400 border border-sky-500/40 hover:bg-sky-500/25'
+                    : 'bg-slate-800 text-slate-400 border border-slate-700 hover:bg-slate-700'
+                }`}
+                title={showSnowfall ? 'Desactivar nieve navideña' : 'Activar nieve navideña'}
+                aria-label={showSnowfall ? 'Desactivar nieve navideña' : 'Activar nieve navideña'}
+              >
+                <Snowflake className={`w-5 h-5 ${showSnowfall ? 'animate-spin' : ''}`} />
+              </button>
 
             </div>
           </div>
@@ -3463,6 +3509,8 @@ export default function App() {
         <span className="font-medium text-slate-500">@Miguel Marín</span>
         <span className="mx-2 text-slate-600">·</span>
         <span className="font-mono text-slate-400">v{__APP_VERSION__}</span>
+        <span className="mx-2 text-slate-600">·</span>
+        <span className="text-amber-400/80 text-[10px]">🎄 Felices fiestas de la peña</span>
       </footer>
 
       <SWUpdateBanner

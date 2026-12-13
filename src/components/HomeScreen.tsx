@@ -1,4 +1,4 @@
-import { Calendar, Plus, Camera, CheckCircle2, Clock, Wallet, Users, ArrowDownRight, Trophy, Settings2, Share2, RefreshCw } from 'lucide-react';
+import { Calendar, Plus, Camera, CheckCircle2, Clock, Wallet, Users, ArrowDownRight, Trophy, Settings2, Share2, RefreshCw, Gift, Sparkles, TreePine, Star, Snowflake } from 'lucide-react';
 import type { SyndicateData, DrawRecord } from '../data/initialSyndicateData';
 import type { Totals } from '../lib/finance';
 import { money, formatDateShort, drawBetLines } from '../lib/finance';
@@ -43,15 +43,24 @@ export function HomeScreen({
 
   return (
     <div className="space-y-5 min-w-0">
-      {/* Próximo sorteo / Boleto activo */}
+      {/* Próximo sorteo / Boleto activo - Navidad */}
       {nextDraw && (
-        <section className="bg-gradient-to-br from-amber-950/40 via-slate-950/90 to-slate-950 border border-amber-500/45 rounded-2xl p-4 sm:p-5 space-y-4 shadow-xl min-w-0 overflow-hidden">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <section className="relative bg-gradient-to-br from-amber-950/40 via-slate-950/90 to-slate-950 border border-amber-500/45 rounded-2xl p-4 sm:p-5 space-y-4 shadow-xl min-w-0 overflow-hidden">
+          {/* Decoración navideña: copos y árbol */}
+          <div className="absolute right-2 top-2 opacity-30 pointer-events-none">
+            <TreePine className="w-12 h-12 text-emerald-400/50 rotate-3 animate-spin-slow" />
+          </div>
+          <div className="absolute left-2 bottom-2 opacity-20 pointer-events-none">
+            <Snowflake className="w-10 h-10 text-blue-400/40 animate-pulse-gentle" />
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 relative z-10">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h2 className="text-base sm:text-lg font-extrabold text-white flex items-center gap-2">
                   <Calendar className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400 shrink-0" />
                   <span>Próximo sorteo</span>
+                  <Gift className="w-4 h-4 text-rose-400 animate-bounce-gentle" />
                 </h2>
                 <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/30">
                   Por celebrar
@@ -124,58 +133,82 @@ export function HomeScreen({
         </section>
       )}
 
-      {/* Hero: Caja disponible */}
+      {/* Hero: Caja disponible - Navidad */}
       <section className="relative rounded-2xl bg-gradient-to-r from-emerald-950/70 via-slate-900 to-amber-950/50 border border-emerald-500/20 p-4 sm:p-6 overflow-hidden shadow-2xl min-w-0">
         <div className="absolute right-0 top-0 w-72 h-72 bg-emerald-500/5 rounded-full blur-3xl pointer-events-none" />
+        {/* Decoraciones navideñas */}
+        <div className="absolute left-2 top-2 opacity-30 pointer-events-none">
+          <Star className="w-10 h-10 text-amber-400/60 animate-pulse" />
+        </div>
+        <div className="absolute right-4 bottom-4 opacity-20 pointer-events-none">
+          <Gift className="w-12 h-12 text-rose-400/50" />
+        </div>
+        <div className="absolute left-4 bottom-4 opacity-15 pointer-events-none">
+          <Snowflake className="w-8 h-8 text-blue-400/40" />
+        </div>
+
         <div className="relative z-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 min-w-0">
           <div className="min-w-0">
             <div className="flex items-center gap-2 text-xs font-medium text-emerald-400 mb-2">
               <CheckCircle2 className="w-4 h-4 shrink-0" /> Control Oficial Centralizado de la Peña
+              <Sparkles className="w-3.5 h-3.5 text-amber-400 animate-bounce-gentle" />
             </div>
             <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold tracking-tight text-white mb-2 break-words">{syndicate.name}</h1>
             <p className="text-slate-300 max-w-2xl text-sm leading-relaxed break-words">
               Cuota mensual de <strong className="text-amber-300">{money(syndicate.monthlyFee)}</strong> por socio. En <strong>{monthNameFromKey(activeMonth)}</strong> hay {paidThisMonth.size} de {syndicate.members.length} pagados. Hemos jugado {syndicate.draws.length} sorteos y disponemos de <strong className="text-emerald-300">{money(totals.totalCaja)} en CAJA</strong> para seguir jugando o repartir.
+              <br /><span className="text-xs text-amber-400/80">🎄 ¡Felices fiestas de la peña!</span>
             </p>
           </div>
         </div>
       </section>
 
-      {/* KPIs principales */}
+      {/* KPIs principales - Navidad */}
       <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2.5 sm:gap-4">
         <StatCard label="Caja disponible" value={money(totals.totalCaja)} hint={`${totals.futureDrawsPossible} sorteos cubiertos`} icon={<Wallet className="w-3.5 h-3.5" />} highlighted />
         <StatCard label="Cuota mensual" value={money(syndicate.monthlyFee)} hint="Por socio y mes" icon={<Settings2 className="w-3.5 h-3.5" />} tone="amber" />
         <StatCard label={`Pagados en ${monthNameFromKey(activeMonth)}`} value={`${paidThisMonth.size} / ${syndicate.members.length}`} hint="Cuotas marcadas en verde" icon={<CheckCircle2 className="w-3.5 h-3.5" />} tone="emerald" />
         <StatCard label="Pendientes" value={String(Math.max(syndicate.members.length - paidThisMonth.size, 0))} hint="Cuotas marcadas en rojo" icon={<Clock className="w-3.5 h-3.5" />} tone="rose" />
-        <StatCard label="Extras y premios" value={money(totals.totalExtras + totals.totalPremios)} hint={`Extras ${money(totals.totalExtras)} · premios ${money(totals.totalPremios)}`} icon={<Trophy className="w-3.5 h-3.5" />} tone="amber" />
+        <StatCard label="Extras y premios" value={money(totals.totalExtras + totals.totalPremios)} hint={`Extras ${money(totals.totalExtras)} · premios ${money(totals.totalPremios)}`} icon={<Gift className="w-3.5 h-3.5" />} tone="amber" />
         <StatCard label="Aportado históricamente" value={money(totals.totalPagado)} hint="Cómputo total de la peña" icon={<ArrowDownRight className="w-3.5 h-3.5" />} tone="slate" />
       </div>
 
-      {/* Quick actions */}
+      {/* Quick actions - Navidad */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-2 min-w-0">
-        <button onClick={() => onNavigate('tickets')} className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 group-hover:scale-110 transition-transform shrink-0">
+        <button onClick={() => onNavigate('tickets')} className="relative bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-amber-500/30 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm min-w-0 overflow-hidden">
+          <div className="absolute right-2 top-2 opacity-20 pointer-events-none">
+            <Snowflake className="w-8 h-8 text-blue-400/30 rotate-45" />
+          </div>
+          <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 group-hover:scale-110 transition-transform shrink-0 relative z-10">
             <Calendar className="w-4 h-4" />
           </div>
-          <div className="text-base font-bold text-white break-words min-w-0">Boletos y sorteos</div>
-          <div className="text-xs text-slate-400 break-words min-w-0">Ver todas las apuestas jugadas, fotos de boletos y combinaciones oficiales.</div>
+          <div className="text-base font-bold text-white break-words min-w-0 relative z-10">Boletos y sorteos</div>
+          <div className="text-xs text-slate-400 break-words min-w-0 relative z-10">Ver todas las apuestas jugadas, fotos de boletos y combinaciones oficiales.</div>
         </button>
 
-        <button onClick={() => onNavigate('fees')} className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 group-hover:scale-110 transition-transform shrink-0">
+        <button onClick={() => onNavigate('fees')} className="relative bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-emerald-500/30 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm min-w-0 overflow-hidden">
+          <div className="absolute right-2 top-2 opacity-20 pointer-events-none">
+            <Gift className="w-8 h-8 text-rose-400/30" />
+          </div>
+          <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 group-hover:scale-110 transition-transform shrink-0 relative z-10">
             <Users className="w-4 h-4" />
           </div>
-          <div className="text-base font-bold text-white break-words min-w-0">Cuotas y socios ({syndicate.members.length})</div>
-          <div className="text-xs text-slate-400 break-words min-w-0">Control mensual de pagos por socio, registro de cuotas y aportaciones extras.</div>
+          <div className="text-base font-bold text-white break-words min-w-0 relative z-10">Cuotas y socios ({syndicate.members.length})</div>
+          <div className="text-xs text-slate-400 break-words min-w-0 relative z-10">Control mensual de pagos por socio, registro de cuotas y aportaciones extras.</div>
         </button>
 
-        <button onClick={() => onNavigate('more')} className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 group-hover:scale-110 transition-transform shrink-0">
+        <button onClick={() => onNavigate('more')} className="relative bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-blue-500/30 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm min-w-0 overflow-hidden">
+          <div className="absolute right-2 top-2 opacity-20 pointer-events-none">
+            <Star className="w-8 h-8 text-amber-400/30" />
+          </div>
+          <div className="w-9 h-9 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 group-hover:scale-110 transition-transform shrink-0 relative z-10">
             <Wallet className="w-4 h-4" />
           </div>
-          <div className="text-base font-bold text-white break-words min-w-0">Caja, reparto y estadísticas</div>
-          <div className="text-xs text-slate-400 break-words min-w-0">Movimientos, simulación de reparto, herramientas IA y consultas fijas.</div>
+          <div className="text-base font-bold text-white break-words min-w-0 relative z-10">Caja, reparto y estadísticas</div>
+          <div className="text-xs text-slate-400 break-words min-w-0 relative z-10">Movimientos, simulación de reparto, herramientas IA y consultas fijas.</div>
         </button>
       </div>
+
+      {/* Animaciones navideñas definidas globalmente en ChristmasIntro */}
 
       {/* Último resultado si no hay próximo sorteo */}
       {!nextDraw && (

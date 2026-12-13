@@ -1,4 +1,4 @@
-import { Calendar, Filter, Camera, Sparkles, Image as ImageIcon, Trash2, Edit2, Share2, Plus, RefreshCw } from 'lucide-react';
+import { Calendar, Filter, Camera, Sparkles, Image as ImageIcon, Trash2, Edit2, Share2, Plus, RefreshCw, Gift, Snowflake, Star } from 'lucide-react';
 import { useMemo } from 'react';
 import type { DrawRecord, SyndicateData } from '../data/initialSyndicateData';
 import { money, formatDateShort, drawBetLines, weekdayFromDate } from '../lib/finance';
@@ -80,9 +80,20 @@ export function TicketsScreen({
 
   return (
     <div className="space-y-5 min-w-0">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-extrabold text-white break-words">Boletos y sorteos</h1>
+      <div className="relative flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        {/* Decoración navideña */}
+        <div className="absolute right-0 top-0 -translate-y-1/2 translate-x-1/2 opacity-20 pointer-events-none">
+          <Gift className="w-10 h-10 text-rose-400/30" />
+        </div>
+        <div className="absolute left-0 bottom-0 -translate-y-1/2 -translate-x-1/2 opacity-15 pointer-events-none">
+          <Snowflake className="w-8 h-8 text-blue-400/30" />
+        </div>
+
+        <div className="min-w-0 relative z-10">
+          <h1 className="text-xl sm:text-2xl font-extrabold text-white break-words flex items-center gap-2">
+            Boletos y sorteos
+            <Star className="w-5 h-5 text-amber-400 animate-pulse-gentle" />
+          </h1>
           <p className="text-sm text-slate-400 break-words">
             {draws.length} sorteos registrados · {pendingCount} pendientes de resultado · {prizeCount} con premio
           </p>
@@ -247,6 +258,8 @@ export function TicketsScreen({
           </div>
         </Modal>
       )}
+
+      {/* Animaciones navideñas definidas globalmente en ChristmasIntro */}
     </div>
   );
 }

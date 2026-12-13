@@ -1,4 +1,4 @@
-import { Calendar, Plus, Settings2, Trash2, UserPlus, CheckCircle2, Clock, Share2, Users, ArrowDownRight, Wallet, History } from 'lucide-react';
+import { Calendar, Plus, Settings2, Trash2, UserPlus, CheckCircle2, Clock, Share2, Users, ArrowDownRight, Wallet, History, Gift, Snowflake, Star, TreePine } from 'lucide-react';
 import type { SyndicateData, Member, MonthlyPaymentRecord, ExtraContribution } from '../data/initialSyndicateData';
 import { money, monthNameFromKey, formatDateShort, roundMoney, todayISO } from '../lib/finance';
 import { Modal } from './ui';
@@ -151,10 +151,20 @@ export function FeesScreen({
 
   return (
     <div className="space-y-6 min-w-0">
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-        <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-extrabold text-white break-words">
+      <div className="relative flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+        {/* Decoraciones navideñas */}
+        <div className="absolute right-0 top-0 -translate-y-1/2 translate-x-1/2 opacity-20 pointer-events-none">
+          <Gift className="w-10 h-10 text-rose-400/30" />
+        </div>
+        <div className="absolute left-0 bottom-0 -translate-y-1/2 -translate-x-1/2 opacity-15 pointer-events-none">
+          <Snowflake className="w-8 h-8 text-blue-400/30" />
+        </div>
+
+        <div className="min-w-0 relative z-10">
+          <h1 className="text-xl sm:text-2xl font-extrabold text-white break-words flex items-center gap-2">
             {activeTab === 'socios' ? 'Alta, baja y detalle de socios' : 'Cuotas y aportaciones extras'}
+            {activeTab === 'cuotas' && <Gift className="w-5 h-5 text-rose-400 animate-bounce-gentle" />}
+            {activeTab === 'socios' && <Users className="w-5 h-5 text-emerald-400 animate-bounce-gentle" />}
           </h1>
           <p className="text-sm text-slate-400 break-words">
             {activeTab === 'socios'
@@ -554,6 +564,8 @@ export function FeesScreen({
           </div>
         </Modal>
       )}
+
+      {/* Animaciones navideñas definidas globalmente en ChristmasIntro */}
     </div>
   );
 }

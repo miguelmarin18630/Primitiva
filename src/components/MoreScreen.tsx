@@ -1,4 +1,4 @@
-import { Wallet, Users, DollarSign, ChartBar, Share2, Download, Upload, Sparkles, Settings2, Shield, Clock, ArrowDownRight, Trophy, Plus, Calendar } from 'lucide-react';
+import { Wallet, Users, DollarSign, ChartBar, Share2, Download, Upload, Sparkles, Settings2, Shield, Clock, ArrowDownRight, Trophy, Plus, Calendar, Gift, Snowflake, Star, TreePine } from 'lucide-react';
 import type { SyndicateData, DistributionRecord, FixedQuery } from '../data/initialSyndicateData';
 import type { Totals, MonthlyData } from '../lib/finance';
 import type { BetStrategy } from '../App';
@@ -166,9 +166,20 @@ export function MoreScreen({
 
   return (
     <div className="space-y-6 min-w-0">
-      <div className="flex items-center justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="text-xl sm:text-2xl font-extrabold text-white break-words">Más opciones</h1>
+      <div className="relative flex items-center justify-between gap-4">
+        {/* Decoraciones navideñas */}
+        <div className="absolute right-0 top-0 -translate-y-1/2 translate-x-1/2 opacity-20 pointer-events-none">
+          <Gift className="w-10 h-10 text-rose-400/30" />
+        </div>
+        <div className="absolute left-0 bottom-0 -translate-y-1/2 -translate-x-1/2 opacity-15 pointer-events-none">
+          <Snowflake className="w-8 h-8 text-blue-400/30" />
+        </div>
+
+        <div className="min-w-0 relative z-10">
+          <h1 className="text-xl sm:text-2xl font-extrabold text-white break-words flex items-center gap-2">
+            Más opciones
+            <Star className="w-5 h-5 text-amber-400 animate-pulse-gentle" />
+          </h1>
           <p className="text-sm text-slate-400 break-words">Caja, reparto, estadísticas, ajustes y herramientas.</p>
         </div>
         <button onClick={onShare} className="px-4 py-2 text-xs font-semibold text-emerald-300 bg-emerald-950/70 hover:bg-emerald-900 border border-emerald-700/60 rounded-xl flex items-center gap-1.5 shrink-0">
@@ -487,6 +498,8 @@ export function MoreScreen({
           </form>
         </Modal>
       )}
+
+      {/* Animaciones navideñas definidas globalmente en ChristmasIntro */}
     </div>
   );
 }
