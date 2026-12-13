@@ -696,6 +696,23 @@ export default function App() {
   };
 
   /** Marca o desmarca la cuota de un socio en el mes visible del tablero. */
+  /** Recalcula el total aportado de un socio sumando: histórico + cuotas no históricas + extras. */
+  const calculateMemberTotalPaid = useCallback((member: Member, monthlyPayments: MonthlyPaymentRecord[], extraContributions: ExtraContribution[]): number => {
+    let total = 0;
+    // Histórico
+    total += member.paymentsHistory.reduce((acc, p) => acc + p.amount, 0);
+    // Cuotas mensuales no históricas
+    total += monthlyPayments
+      .filter((p) => p.memberId === member.id && !p.historical)
+      .reduce((acc, p) => acc + p.amount, 0);
+    // Aportaciones extras (match por nombre o ID)
+    const nameLower = member.name.trim().toLowerCase();
+    total += extraContributions
+      .filter((e) => e.memberOrConcept.trim().toLowerCase() === nameLower || e.memberOrConcept === member.id)
+      .reduce((acc, e) => acc + e.amount, 0);
+    return roundMoney(total);
+  }, []);
+
   const handleToggleMonthlyPayment = async (memberId: string) => {
     if (!isAdmin) {
       showToast('error', 'Solo el administrador puede marcar cuotas pagadas.');
@@ -724,8 +741,16 @@ export default function App() {
         monthlyPayments,
         // El estado "al día" sigue al mes más reciente controlado.
         members: activeMonth === latestMonth
-          ? prev.members.map((member) => member.id === memberId ? { ...member, isUpToDate: paid.has(member.id) } : member)
-          : prev.members,
+          ? prev.members.map((member) =>
+              member.id === memberId
+                ? { ...member, isUpToDate: paid.has(member.id), totalPaid: calculateMemberTotalPaid(member, monthlyPayments, prev.extraContributions) }
+                : member
+            )
+          : prev.members.map((member) =>
+              member.id === memberId
+                ? { ...member, totalPaid: calculateMemberTotalPaid(member, monthlyPayments, prev.extraContributions) }
+                : member
+            ),
       };
     });
     if (!ok) {
@@ -801,7 +826,18 @@ export default function App() {
       date: input.date || todayISO(),
       notes: (input.notes ?? '').trim(),
     };
-    const ok = await commit((prev) => ({ ...prev, extraContributions: [...prev.extraContributions, record] }));
+    const ok = await commit((prev) => {
+      const extraContributions = [...prev.extraContributions, record];
+      return {
+        ...prev,
+        extraContributions,
+        members: prev.members.map((member) =>
+          member.name.trim().toLowerCase() === concept.toLowerCase() || member.id === concept
+            ? { ...member, totalPaid: calculateMemberTotalPaid(member, prev.monthlyPayments, extraContributions) }
+            : member
+        ),
+      };
+    });
     if (!ok) {
       showToast('error', 'No se pudo guardar la aportación extra.');
       return;
@@ -811,7 +847,19 @@ export default function App() {
 
   const handleDeleteExtra = async (extra: ExtraContribution) => {
     if (!isAdmin || !confirm(`¿Eliminar la aportación extra de ${extra.memberOrConcept} por ${money(extra.amount)}?`)) return;
-    const ok = await commit((prev) => ({ ...prev, extraContributions: prev.extraContributions.filter((e) => e.id !== extra.id) }));
+    const ok = await commit((prev) => {
+      const extraContributions = prev.extraContributions.filter((e) => e.id !== extra.id);
+      const conceptLower = extra.memberOrConcept.trim().toLowerCase();
+      return {
+        ...prev,
+        extraContributions,
+        members: prev.members.map((member) =>
+          member.name.trim().toLowerCase() === conceptLower || member.id === extra.memberOrConcept
+            ? { ...member, totalPaid: calculateMemberTotalPaid(member, prev.monthlyPayments, extraContributions) }
+            : member
+        ),
+      };
+    });
     showToast(ok ? 'info' : 'error', ok ? 'Aportación extra eliminada. La caja se ha recalculado.' : 'No se pudo eliminar la aportación.', 'Extra Eliminado');
   };
 
@@ -846,12 +894,7 @@ export default function App() {
 
   const handleDeleteMember = async (member: Member) => {
     if (!isAdmin) return;
-    const carried = roundMoney(
-      member.totalPaid
-      + syndicate.monthlyPayments
-        .filter((p) => p.memberId === member.id && !p.historical)
-        .reduce((acc, p) => acc + p.amount, 0),
-    );
+    const carried = calculateMemberTotalPaid(member, syndicate.monthlyPayments, syndicate.extraContributions);
     const warning = carried > 0
       ? ` Su importe histórico (${money(carried)}) se conservará en Extras para no alterar la caja.`
       : '';

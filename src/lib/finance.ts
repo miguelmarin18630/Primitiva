@@ -565,6 +565,48 @@ export function normalizeSyndicate(raw: unknown): SyndicateData {
   if (!raw || typeof raw !== 'object') return base;
   const source = raw as Partial<SyndicateData>;
 
+  // Parse extraContributions and monthlyPayments first so we can compute totalPaid
+  const normalizeExtras = (value: unknown, fallback: ExtraContribution[]): ExtraContribution[] =>
+    arrayOr<Partial<ExtraContribution>>(value, fallback).map((item, index) => ({
+      id: stringOr(item.id) || `ec_${index}`,
+      memberOrConcept: stringOr(item.memberOrConcept).trim() || 'Aportación extraordinaria',
+      amount: Math.max(0, roundMoney(numberOr(item.amount, 0))),
+      date: isIsoDate(item.date) ? item.date : todayISO(),
+      notes: stringOr(item.notes).trim(),
+    }));
+
+  const extraContributions: ExtraContribution[] = normalizeExtras(source.extraContributions, base.extraContributions);
+
+  const monthlyPayments: MonthlyPaymentRecord[] = arrayOr<Partial<MonthlyPaymentRecord>>(
+    source.monthlyPayments,
+    base.monthlyPayments,
+  ).map((payment, index) => {
+    const rawId = stringOr(payment.id) || `mp_${index}`;
+    const rawMemberId = stringOr(payment.memberId) || base.members[0]?.id || `m_${index}`;
+    return {
+      id: rawId === 'mp_2026-11_mariajose' ? 'mp_2026-11_antonio' : rawId,
+      month: typeof payment.month === 'string' && /^\d{4}-\d{2}$/.test(payment.month) ? payment.month : base.months[0] || todayISO().slice(0, 7),
+      memberId: rawMemberId === 'm_mariajose' ? 'm_antonio' : rawMemberId,
+      amount: Math.max(0, roundMoney(numberOr(payment.amount, 0))),
+      date: isIsoDate(payment.date) ? payment.date : todayISO(),
+      notes: stringOr(payment.notes).trim() || undefined,
+      historical: payment.historical === true,
+    };
+  });
+
+  // Helper to compute totalPaid for a member from the three sources
+  const computeTotalPaid = (member: Partial<Member>, mPayments: MonthlyPaymentRecord[], eContributions: ExtraContribution[]): number => {
+    let total = 0;
+    // Histórico
+    total += arrayOr<Partial<Member['paymentsHistory'][number]>>(member.paymentsHistory, []).reduce((acc, p) => acc + Math.max(0, roundMoney(numberOr(p.amount, 0))), 0);
+    // Cuotas mensuales no históricas
+    total += mPayments.filter((p) => p.memberId === member.id && !p.historical).reduce((acc, p) => acc + p.amount, 0);
+    // Aportaciones extras (match por nombre o ID)
+    const nameLower = stringOr(member.name).trim().toLowerCase();
+    total += eContributions.filter((e) => e.memberOrConcept.trim().toLowerCase() === nameLower || e.memberOrConcept === member.id).reduce((acc, e) => acc + e.amount, 0);
+    return roundMoney(total);
+  };
+
   const members: Member[] = arrayOr<Partial<Member>>(source.members, base.members).map((member, index) => {
     const rawId = stringOr(member.id) || `m_${index}`;
     const rawName = stringOr(member.name).trim() || `Socio ${index + 1}`;
@@ -577,7 +619,7 @@ export function normalizeSyndicate(raw: unknown): SyndicateData {
     return {
       id: isLegacyMariaJose ? 'm_antonio' : rawId,
       name: isLegacyMariaJose ? 'ANTONIO' : rawName,
-      totalPaid: Math.max(0, roundMoney(numberOr(member.totalPaid, 0))),
+      totalPaid: computeTotalPaid(member, monthlyPayments, extraContributions),
       joinedDate: isIsoDate(member.joinedDate) ? member.joinedDate : base.members[0].joinedDate,
       isUpToDate: member.isUpToDate !== false,
       notes: notes || undefined,
@@ -646,39 +688,15 @@ export function normalizeSyndicate(raw: unknown): SyndicateData {
     perMember: Math.max(0, roundMoney(numberOr(item.perMember, 0))),
   }));
 
-  const normalizeExtras = (value: unknown, fallback: ExtraContribution[]): ExtraContribution[] =>
-    arrayOr<Partial<ExtraContribution>>(value, fallback).map((item, index) => ({
-      id: stringOr(item.id) || `ec_${index}`,
-      memberOrConcept: stringOr(item.memberOrConcept).trim() || 'Aportación extraordinaria',
-      amount: Math.max(0, roundMoney(numberOr(item.amount, 0))),
-      date: isIsoDate(item.date) ? item.date : todayISO(),
-      notes: stringOr(item.notes).trim(),
-    }));
-
+  // normalizeExtras ya definido arriba para extraContributions y extraPrizes
   const extraPrizes = normalizeExtras(source.extraPrizes, base.extraPrizes);
-  const extraContributions = normalizeExtras(source.extraContributions, base.extraContributions);
 
   const months = arrayOr<string>(source.months, base.months)
     .filter((key): key is string => typeof key === 'string' && /^\d{4}-\d{2}$/.test(key))
     .filter((key, index, all) => all.indexOf(key) === index)
     .sort((a, b) => a.localeCompare(b));
 
-  const monthlyPayments: MonthlyPaymentRecord[] = arrayOr<Partial<MonthlyPaymentRecord>>(
-    source.monthlyPayments,
-    base.monthlyPayments,
-  ).map((payment, index) => {
-    const rawId = stringOr(payment.id) || `mp_${index}`;
-    const rawMemberId = stringOr(payment.memberId) || members[0]?.id || `m_${index}`;
-    return {
-      id: rawId === 'mp_2026-11_mariajose' ? 'mp_2026-11_antonio' : rawId,
-      month: typeof payment.month === 'string' && /^\d{4}-\d{2}$/.test(payment.month) ? payment.month : months[0] || todayISO().slice(0, 7),
-      memberId: rawMemberId === 'm_mariajose' ? 'm_antonio' : rawMemberId,
-      amount: Math.max(0, roundMoney(numberOr(payment.amount, 0))),
-      date: isIsoDate(payment.date) ? payment.date : todayISO(),
-      notes: stringOr(payment.notes).trim() || undefined,
-      historical: payment.historical === true,
-    };
-  });
+  // monthlyPayments ya definido arriba para computeTotalPaid
 
   const fixedQueries: FixedQuery[] = arrayOr<Partial<FixedQuery>>(source.fixedQueries, []).map((query, index) => ({
     id: stringOr(query.id) || `fq_${index}`,
