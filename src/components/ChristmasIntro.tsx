@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { Sparkles, Snowflake, Gift, Star, Music, Zap } from 'lucide-react';
+import { Sparkles, Snowflake, TreePine, Star, Music, Zap } from 'lucide-react';
 
 interface ChristmasIntroProps {
   onComplete: () => void;
@@ -139,7 +139,7 @@ export function ChristmasIntro({ onComplete, duration = 4000 }: ChristmasIntroPr
         <div className="relative z-10 text-center space-y-6">
           <div className="relative">
             <div className="w-32 h-32 mx-auto rounded-2xl bg-gradient-to-br from-amber-400/20 to-emerald-400/20 border-2 border-amber-400/30 flex items-center justify-center animate-pulse">
-              <Gift className="w-16 h-16 text-amber-400" />
+              <TreePine className="w-16 h-16 text-emerald-400" />
             </div>
             <div className="absolute -inset-2 rounded-2xl border border-amber-400/20 animate-ping opacity-50" />
           </div>
@@ -211,7 +211,7 @@ export function ChristmasIntro({ onComplete, duration = 4000 }: ChristmasIntroPr
       <div className="relative z-10 text-center space-y-4 animate-fade-in-up">
         <div className="relative">
           <div className="w-28 h-28 mx-auto rounded-2xl bg-gradient-to-br from-amber-400/20 to-emerald-400/20 border-2 border-amber-400/40 flex items-center justify-center shadow-[0_0_40px_rgba(251,191,36,0.3)]">
-            <Gift className="w-14 h-14 text-amber-400 animate-bounce-gentle" />
+            <TreePine className="w-14 h-14 text-emerald-400 animate-bounce-gentle" />
           </div>
           <div className="absolute -inset-3 rounded-2xl border border-amber-400/30 animate-pulse" />
         </div>
