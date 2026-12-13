@@ -139,35 +139,24 @@ export function ChristmasIntro({ onComplete, memberNames = [], duration = 4000 }
     return () => cancelAnimationFrame(animationRef.current!);
   }, [phase]);
 
-  // Iniciar fase reveal y controlar finalización
+  // Iniciar fase reveal y controlar finalización - duración fija de 10 segundos
   useEffect(() => {
     const timer1 = setTimeout(() => {
       setPhase('reveal');
       namesStartedRef.current = true;
     }, 800);
 
-    // Comprobar si todos los nombres han caído
-    const checkCompletion = setInterval(() => {
-      if (allNamesFallen && namesStartedRef.current) {
-        clearInterval(checkCompletion);
-        setPhase('idle');
-        setTimeout(() => onComplete(), 500);
-      }
-    }, 100);
-
-    // Fallback: duración máxima
+    // Completar después de 10 segundos total (800ms loading + 9200ms reveal)
     const timer2 = setTimeout(() => {
-      clearInterval(checkCompletion);
       setPhase('idle');
-      setTimeout(() => onComplete(), 500);
-    }, Math.max(duration, 8000));
+      setTimeout(() => onComplete(), 300);
+    }, 10000);
 
     return () => {
       clearTimeout(timer1);
       clearTimeout(timer2);
-      clearInterval(checkCompletion);
     };
-  }, [onComplete, duration, allNamesFallen]);
+  }, [onComplete]);
 
   const messages = [
     '🎄 Preparando la peña para Navidad...',

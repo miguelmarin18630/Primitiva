@@ -2125,7 +2125,7 @@ export default function App() {
         <ChristmasIntro
           onComplete={() => setShowChristmasIntro(false)}
           memberNames={syndicate.members.map(m => m.name)}
-          duration={8000}
+          duration={10000}
         />
       )}
 
