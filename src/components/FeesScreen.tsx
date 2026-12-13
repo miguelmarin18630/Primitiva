@@ -1,8 +1,9 @@
-import { Calendar, Plus, Settings2, Trash2, UserPlus, CheckCircle2, Clock, Share2 } from 'lucide-react';
+import { Calendar, Plus, Settings2, Trash2, UserPlus, CheckCircle2, Clock, Share2, Users } from 'lucide-react';
 import type { SyndicateData, Member, MonthlyPaymentRecord, ExtraContribution } from '../data/initialSyndicateData';
 import { money, monthNameFromKey, formatDateShort, roundMoney, todayISO } from '../lib/finance';
 import { Modal } from './ui';
 import { useState, useMemo, useCallback, FormEvent, ChangeEvent } from 'react';
+import type { Tab } from '../App';
 
 interface FeesScreenProps {
   syndicate: SyndicateData;
@@ -13,6 +14,7 @@ interface FeesScreenProps {
   latestMonth: string;
   initialHistoricalPayments: MonthlyPaymentRecord[];
   onMonthChange: (month: string) => void;
+  onTabChange: (tab: 'cuotas' | 'socios') => void;
   onAddMonth: (month: string) => void;
   onTogglePayment: (memberId: string) => void;
   onUpdateFee: (fee: number) => void;
@@ -22,6 +24,7 @@ interface FeesScreenProps {
   onDeleteMember: (member: Member) => void;
   onShare: () => void;
   memberCount: number;
+  activeTab: Tab;
 }
 
 export function FeesScreen({
@@ -33,6 +36,7 @@ export function FeesScreen({
   latestMonth,
   initialHistoricalPayments,
   onMonthChange,
+  onTabChange,
   onAddMonth,
   onTogglePayment,
   onUpdateFee,
@@ -42,6 +46,7 @@ export function FeesScreen({
   onDeleteMember,
   onShare,
   memberCount,
+  activeTab,
 }: FeesScreenProps) {
   const [showFeeModal, setShowFeeModal] = useState(false);
   const [feeInput, setFeeInput] = useState(syndicate.monthlyFee);
@@ -155,6 +160,32 @@ export function FeesScreen({
           </form>
         )}
       </div>
+
+      {/* Sub-navegación Cuotas / Socios */}
+      <nav className="border-t border-slate-800/50 bg-slate-950/50 px-2 py-2">
+        <div className="grid grid-cols-2 gap-2 max-w-7xl mx-auto">
+          {['cuotas', 'socios'].map((tab) => {
+            const active = activeTab === tab;
+            const label = tab === 'cuotas' ? 'Cuotas' : 'Socios';
+            const icon = tab === 'cuotas' ? <Calendar className="w-3.5 h-3.5" /> : <Users className="w-3.5 h-3.5" />;
+            return (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => onTabChange(tab as 'cuotas' | 'socios')}
+                className={`flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border text-sm leading-tight text-center transition-colors ${
+                  active
+                    ? 'bg-amber-500/15 text-amber-300 border-amber-500/40 font-bold'
+                    : 'bg-slate-900/70 text-slate-300 border-slate-800/80 font-medium hover:text-white'
+                }`}
+              >
+                {icon}
+                {label}
+              </button>
+            );
+          })}
+        </div>
+      </nav>
 
       {/* Resumen del mes */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

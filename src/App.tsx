@@ -2365,185 +2365,29 @@ export default function App() {
           />
         )}
 
-        {/* ================= CUOTAS (fees) ================= */}
+        {/* ================= CUOTAS (fees) - uses FeesScreen component ================= */}
         {(activeScreen === 'fees' && (activeTab === 'cuotas' || activeTab === 'socios')) && (
-          <div className="space-y-6 min-w-0">
-            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-              <div className="min-w-0">
-                <h1 className="text-xl sm:text-2xl font-extrabold text-white break-words">Cuotas Mensuales y Aportaciones Extras</h1>
-                <p className="text-sm text-slate-400 break-words">
-                  Tablero de {monthNameFromKey(activeMonth)}: verde = cuota pagada, rojo = pendiente. Cuota actual: <strong className="text-amber-300">{money(syndicate.monthlyFee)}</strong> por socio.
-                </p>
-              </div>
-              {isAdmin && (
-                <button
-                  onClick={() => { setFeeInput(syndicate.monthlyFee); setShowFeeModal(true); }}
-                  className="px-4 py-2 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-md flex items-center gap-1.5 shrink-0"
-                >
-                  <Settings2 className="w-4 h-4" /> Modificar cuota
-                </button>
-              )}
-            </div>
-
-            {/* Sub-navegación dentro de Cuotas */}
-            <nav className="border-t border-slate-800/50 bg-slate-950/50 px-2 py-2">
-              <div className="grid grid-cols-2 gap-2 max-w-7xl mx-auto">
-                {SCREENS.find(s => s.id === 'fees')?.tabs.map((tab) => {
-                  const active = activeTab === tab;
-                  const label = TABS.find(t => t.id === tab)?.short ?? tab;
-                  return (
-                    <button
-                      key={tab}
-                      type="button"
-                      onClick={() => setActiveTab(tab)}
-                      className={`px-3 py-2 rounded-lg border text-sm leading-tight text-center transition-colors ${
-                        active
-                          ? 'bg-amber-500/15 text-amber-300 border-amber-500/40 font-bold'
-                          : 'bg-slate-900/70 text-slate-300 border-slate-800/80 font-medium hover:text-white'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  );
-                })}
-              </div>
-            </nav>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-              <StatCard label="Pagados" value={`${paidThisMonth.size} / ${syndicate.members.length}`} hint={monthNameFromKey(activeMonth)} icon={<CheckCircle2 className="w-3.5 h-3.5" />} tone="emerald" />
-              <StatCard label="Pendientes" value={String(Math.max(syndicate.members.length - paidThisMonth.size, 0))} icon={<Clock className="w-3.5 h-3.5" />} tone="rose" hint="Marcados en rojo" />
-              <StatCard label="Cuotas nuevas del mes" value={money(freshMoneyThisMonth)} hint="Dinero añadido a la caja" icon={<ArrowDownRight className="w-3.5 h-3.5" />} tone="blue" />
-              <StatCard label="Aportaciones extras" value={money(totals.totalExtras)} hint={`${syndicate.extraContributions.length} registros`} icon={<Wallet className="w-3.5 h-3.5" />} tone="amber" />
-            </div>
-
-            <div className="bg-amber-500/10 border border-amber-400/35 rounded-2xl p-3.5 sm:p-5 shadow-md flex flex-wrap items-center justify-between gap-3 sm:gap-4 min-w-0 overflow-hidden">
-              <div className="flex flex-wrap items-center gap-2.5 sm:gap-3.5 min-w-0 w-full sm:w-auto">
-                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center shrink-0">
-                  <Calendar className="w-5 h-5 text-amber-300" />
-                </div>
-                <span className="text-sm sm:text-lg font-bold text-amber-100 tracking-tight">Mes del tablero:</span>
-                <div className="relative inline-flex items-center max-w-full min-w-0">
-                  <select
-                    aria-label="Mes del tablero"
-                    value={activeMonth}
-                    onChange={(e) => setSelectedMonth(e.target.value)}
-                    className="appearance-none cursor-pointer max-w-full bg-amber-300/20 hover:bg-amber-300/30 text-amber-100 border border-amber-300/60 rounded-xl pl-3.5 pr-10 py-2 sm:py-2.5 text-sm sm:text-base font-bold shadow-sm transition-colors focus:outline-none focus:ring-2 focus:ring-amber-300/50"
-                  >
-                    {syndicate.months.map((key) => (
-                      <option key={key} value={key} className="bg-slate-900 text-white font-semibold">
-                        {monthNameFromKey(key)}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown className="pointer-events-none absolute right-3 w-5 h-5 text-amber-200 stroke-[2.25]" />
-                </div>
-              </div>
-              {isAdmin && (
-                <form onSubmit={handleAddMonth} className="flex flex-wrap items-center gap-2 w-full sm:w-auto min-w-0">
-                  <input
-                    type="month"
-                    value={newMonthInput}
-                    onChange={(e) => setNewMonthInput(e.target.value)}
-                    className="min-w-0 flex-1 sm:flex-none max-w-full bg-slate-900 border border-emerald-400/40 text-xs sm:text-sm font-semibold text-white rounded-xl px-3 py-2 focus:outline-none focus:border-emerald-300"
-                  />
-                  <button type="submit" className="px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-bold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-xl shadow-md flex items-center gap-1.5 shrink-0">
-                    <Plus className="w-4 h-4" /> Añadir mes
-                  </button>
-                </form>
-              )}
-            </div>
-
-            <div className="bg-slate-950/60 border border-slate-800 rounded-2xl overflow-hidden min-w-0">
-              <div className="px-3.5 py-3.5 sm:px-6 sm:py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
-                <div className="min-w-0">
-                  <h2 className="text-base font-bold text-white flex items-center gap-2"><Users className="w-4 h-4 text-emerald-400 shrink-0" /> <span className="break-words">Control de cuotas · {monthNameFromKey(activeMonth)}</span></h2>
-                  <p className="text-[11px] text-slate-400">Pulsa «Marcar pagado» o «Marcar pendiente» para actualizar el color de cada socio.</p>
-                </div>
-                <div className="flex items-center gap-3 text-[11px] shrink-0">
-                  <span className="flex items-center gap-1.5 text-emerald-300"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> Pagado</span>
-                  <span className="flex items-center gap-1.5 text-rose-300"><span className="w-2.5 h-2.5 rounded-full bg-rose-500" /> Pendiente</span>
-                </div>
-              </div>
-              <div className="divide-y divide-slate-800/70">
-                {syndicate.members.map((member) => {
-                  const paid = isPaidInMonth(member.id);
-                  return (
-                    <div
-                      key={member.id}
-                      className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-3 py-3 transition-colors sm:gap-3 sm:px-6 ${paid ? 'bg-emerald-950/20' : 'bg-rose-950/10'}`}
-                    >
-                      <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
-                        <div className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center font-bold text-white text-xs border shrink-0 ${paid ? 'bg-emerald-600/30 border-emerald-500/40' : 'bg-rose-600/20 border-rose-500/40'}`}>
-                          {member.name.slice(0, 2)}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="text-sm font-semibold text-white leading-tight break-words">{member.name}</div>
-                          <div className="text-[11px] text-slate-400">Cuota: {money(paymentsThisMonth.find((p) => p.memberId === member.id)?.amount ?? syndicate.monthlyFee)}</div>
-                        </div>
-                      </div>
-                      <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 sm:gap-3 ml-auto max-w-full">
-                        <span className="shrink-0">{renderPaymentPill(member, activeMonth, true)}</span>
-                        {isAdmin && (
-                          <button
-                            onClick={() => void handleToggleMonthlyPayment(member.id)}
-                            className={`whitespace-nowrap px-2.5 sm:px-3 py-1.5 text-[11px] font-semibold rounded-lg border transition-colors ${paid ? 'bg-rose-500/10 text-rose-300 border-rose-500/30 hover:bg-rose-500/20' : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/20'}`}
-                          >
-                            {paid ? 'Marcar pendiente' : 'Marcar pagado'}
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-                {syndicate.members.length === 0 && (
-                  <p className="px-4 sm:px-6 py-6 text-xs text-slate-500 italic">No hay socios. Añádelos desde la pestaña «Socios».</p>
-                )}
-              </div>
-            </div>
-
-            <div className="bg-slate-950/60 border border-slate-800 rounded-2xl p-4 space-y-4 sm:p-6">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-base font-bold text-white flex items-center gap-2"><Wallet className="w-4 h-4 text-amber-400" /> Aportaciones Extras</h2>
-                  <p className="text-xs text-slate-400">Aportaciones fuera de la cuota mensual. Total: <strong className="text-amber-300">{money(totals.totalExtras)}</strong>.</p>
-                </div>
-                {isAdmin && (
-                  <button
-                    onClick={() => setShowExtraModal(true)}
-                    className="px-3.5 py-2 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg flex items-center gap-1.5"
-                  >
-                    <Plus className="w-3.5 h-3.5" /> Añadir extra
-                  </button>
-                )}
-              </div>
-              <div className="space-y-2">
-                {syndicate.extraContributions.map((extra) => (
-                  <div key={extra.id} className="bg-slate-900/60 border border-slate-800 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <div className="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 shrink-0"><ArrowDownRight className="w-4 h-4" /></div>
-                      <div className="min-w-0">
-                        <div className="text-sm font-semibold text-white leading-tight break-words">{extra.memberOrConcept}</div>
-                        <div className="text-[11px] text-slate-400">{extra.date}{extra.notes ? ` · ${extra.notes}` : ''}</div>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-3 ml-auto">
-                      <span className="text-sm font-extrabold text-emerald-400 tabular-nums">+{money(extra.amount)}</span>
-                      {isAdmin && (
-                        <button onClick={() => void handleDeleteExtra(extra)} title="Eliminar extra" className="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-rose-950/30 rounded-lg">
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                ))}
-                {syndicate.extraContributions.length === 0 && <p className="text-xs text-slate-500 italic">No hay aportaciones extras registradas.</p>}
-              </div>
-            </div>
-
-            <p className="text-[11px] text-slate-500 leading-relaxed">
-              Los cuadros marcados como «histórico» ya estaban incluidos en el importe total de los socios, por eso no suman dinero dos veces a la caja. Noviembre de 2026 se creó con los 10 socios pagados; los meses que añadas empiezan con todos pendientes.
-            </p>
-          </div>
+          <FeesScreen
+            syndicate={syndicate}
+            activeMonth={activeMonth}
+            selectedMonth={selectedMonth}
+            isAdmin={isAdmin}
+            paidThisMonth={paidThisMonth}
+            latestMonth={latestMonth}
+            initialHistoricalPayments={initialHistoricalPayments}
+            onMonthChange={setSelectedMonth}
+            onTabChange={setActiveTab}
+            onAddMonth={handleAddMonth}
+            onTogglePayment={handleToggleMonthlyPayment}
+            onUpdateFee={handleUpdateFee}
+            onAddExtra={handleAddExtra}
+            onDeleteExtra={handleDeleteExtra}
+            onAddMember={handleAddMember}
+            onDeleteMember={handleDeleteMember}
+            onShare={handleShareCurrentTab}
+            memberCount={memberCount}
+            activeTab={activeTab}
+          />
         )}
 
         {/* ================= BOLETOS (tickets) ================= */}
