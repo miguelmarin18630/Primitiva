@@ -110,8 +110,38 @@ export interface Totals {
   pendingMembers: number;
 }
 
+/** Histórico base aportado por un socio antes del control mensual (paymentsHistory). */
+export function memberHistoricalPaid(member: Member): number {
+  if (member.paymentsHistory.length > 0) {
+    return sum(member.paymentsHistory.map((p) => Math.max(0, roundMoney(numberOr(p.amount, 0)))));
+  }
+  return 0;
+}
+
+/** Total real aportado por un socio: histórico base + cuotas mensuales no históricas + aportaciones extras propias. */
+export function memberTotalContributed(
+  member: Member,
+  monthlyPayments: MonthlyPaymentRecord[],
+  extraContributions: ExtraContribution[],
+): number {
+  const historical = memberHistoricalPaid(member);
+  const cuotas = sum(
+    monthlyPayments
+      .filter((p) => p.memberId === member.id && !p.historical)
+      .map((p) => p.amount),
+  );
+  const nameLower = member.name.trim().toLowerCase();
+  const extras = sum(
+    extraContributions
+      .filter((e) => e.memberOrConcept.trim().toLowerCase() === nameLower || e.memberOrConcept === member.id)
+      .map((e) => e.amount),
+  );
+  return roundMoney(historical + cuotas + extras);
+}
+
 export function computeTotals(data: SyndicateData): Totals {
-  const totalHistórico = sum(data.members.map((m) => m.totalPaid));
+  // Suma exclusivamente el histórico base (paymentsHistory), nunca el acumulado con cuotas/extras.
+  const totalHistórico = sum(data.members.map(memberHistoricalPaid));
   const totalExtras = sum(data.extraContributions.map((e) => e.amount));
   const totalCuotas = sum(data.monthlyPayments.filter((p) => !p.historical).map((p) => p.amount));
   const totalPagado = roundMoney(totalHistórico + totalExtras + totalCuotas);
@@ -594,19 +624,6 @@ export function normalizeSyndicate(raw: unknown): SyndicateData {
     };
   });
 
-  // Helper to compute totalPaid for a member from the three sources
-  const computeTotalPaid = (member: Partial<Member>, mPayments: MonthlyPaymentRecord[], eContributions: ExtraContribution[]): number => {
-    let total = 0;
-    // Histórico
-    total += arrayOr<Partial<Member['paymentsHistory'][number]>>(member.paymentsHistory, []).reduce((acc, p) => acc + Math.max(0, roundMoney(numberOr(p.amount, 0))), 0);
-    // Cuotas mensuales no históricas
-    total += mPayments.filter((p) => p.memberId === member.id && !p.historical).reduce((acc, p) => acc + p.amount, 0);
-    // Aportaciones extras (match por nombre o ID)
-    const nameLower = stringOr(member.name).trim().toLowerCase();
-    total += eContributions.filter((e) => e.memberOrConcept.trim().toLowerCase() === nameLower || e.memberOrConcept === member.id).reduce((acc, e) => acc + e.amount, 0);
-    return roundMoney(total);
-  };
-
   const members: Member[] = arrayOr<Partial<Member>>(source.members, base.members).map((member, index) => {
     const rawId = stringOr(member.id) || `m_${index}`;
     const rawName = stringOr(member.name).trim() || `Socio ${index + 1}`;
@@ -619,7 +636,7 @@ export function normalizeSyndicate(raw: unknown): SyndicateData {
     return {
       id: isLegacyMariaJose ? 'm_antonio' : rawId,
       name: isLegacyMariaJose ? 'ANTONIO' : rawName,
-      totalPaid: computeTotalPaid(member, monthlyPayments, extraContributions),
+      totalPaid: Math.max(0, roundMoney(numberOr(member.totalPaid, 0))),
       joinedDate: isIsoDate(member.joinedDate) ? member.joinedDate : base.members[0].joinedDate,
       isUpToDate: member.isUpToDate !== false,
       notes: notes || undefined,
@@ -705,11 +722,16 @@ export function normalizeSyndicate(raw: unknown): SyndicateData {
     result: stringOr(query.result).trim(),
   })).filter((query) => query.result.length > 0);
 
+  const normalizedMembers = members.map((member) => ({
+    ...member,
+    totalPaid: memberTotalContributed(member, monthlyPayments, extraContributions),
+  }));
+
   return {
     name: /vs\s+park/i.test(stringOr(source.name)) ? SYNDICATE_APP_NAME : stringOr(source.name).trim() || base.name,
     costPerDraw: Math.max(0, roundMoney(numberOr(source.costPerDraw, base.costPerDraw))),
     monthlyFee: Math.max(0, roundMoney(numberOr(source.monthlyFee, base.monthlyFee))),
-    members,
+    members: normalizedMembers,
     draws,
     extraPrizes,
     extraContributions,

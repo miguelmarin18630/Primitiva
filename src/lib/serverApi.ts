@@ -68,7 +68,7 @@ const AUTO_REFRESH_COOLDOWN_MS = 2 * 60 * 1000;
  * 2 = datos del Excel, con José Ramón al corriente con 22 € reales.
  * 3 = cuota mensual de 5 €, tablero por meses y aportaciones extras.
  */
-export const CURRENT_DATA_VERSION = 6;
+export const CURRENT_DATA_VERSION = 7;
 
 function randomHex(): string {
   const bytes = new Uint8Array(32);
@@ -186,6 +186,11 @@ export function migrateStore(store: StoreData): { store: StoreData; changed: boo
       ...syndicate,
       draws: syndicate.draws.map((draw) => applyAutomaticDrawPrize(draw, true)),
     };
+  }
+
+  if (version < 7) {
+    // Recalcula el total aportado por cada socio sin duplicar cuotas ni aportaciones extras.
+    syndicate = normalizeSyndicate(syndicate);
   }
 
   return { store: { ...store, syndicate, dataVersion: CURRENT_DATA_VERSION }, changed: true };

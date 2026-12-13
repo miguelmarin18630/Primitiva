@@ -5,11 +5,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
-  Calendar, Camera, CheckCircle2, Clock,
-  Download, ExternalLink, Eye, Plus, Share2, Shield,
-  ShieldCheck, Sparkles, Trash2, Trophy, Unlock, Upload, Users,
+  ArrowDownRight, ArrowUpRight, Calendar, Camera, CheckCircle2, ChevronDown, Clock,
+  DollarSign, Download, ExternalLink, Eye, Filter, History, PartyPopper, Plus, RefreshCw, Settings2, Share2, Shield,
+  ShieldCheck, Sparkles, Trash2, Trophy, Unlock, Upload, UserPlus, Users, Wallet, X,
   Image as ImageIcon,
-  Snowflake, TreePine,
 } from 'lucide-react';
 import {
   createInitialSyndicateData,
@@ -26,37 +25,20 @@ import {
   apiFetch, AuthError, authenticateAdmin, authenticateSocio, changeAdminPin, clearAuth, loadAuth, saveAuth, type Auth,
 } from './lib/api';
 import {
-  betLinesCost, computeMonthlyData, computeTotals, drawBetLines, formatDateShort,
-  isValidWinningCombination, money, monthNameFromKey, nextDrawIndex, normalizeBetLines,
-  normalizeSyndicate, paidMembersInMonth, roundMoney, sanitizeTicketExtraction, todayISO,
-  weekdayFromDate,
+  applyAutomaticDrawPrize, betLinesCost, computeMonthlyData, computeTotals, drawBetLines, evaluateDrawPrize,
+  formatDateShort, isPrimitivaDrawDay, isValidWinningCombination, memberHistoricalPaid, memberTotalContributed,
+  money, monthNameFromKey, nextDrawIndex, nextPrimitivaDrawDate, normalizeBetLines, normalizeSyndicate,
+  paidMembersInMonth, roundMoney, sanitizeTicketExtraction, todayISO, upcomingPrimitivaDrawDates, weekdayFromDate,
 } from './lib/finance';
+import { dueDrawsWithoutOfficial, isDrawDueForOfficial, isDrawInPlay } from './lib/results';
 import { useSyncedSyndicate } from './hooks/useSyncedSyndicate';
 import { CombinationComparison, Modal, StatCard, ToastStack, type Toast } from './components/ui';
 import { PwaInstallPrompt } from './components/PwaInstallPrompt';
 import { DrawCard } from './components/DrawCard';
-import { LotteryBall } from './components/LotteryBall';
-import { HomeScreen } from './components/HomeScreen';
-import { TicketsScreen } from './components/TicketsScreen';
-import { FeesScreen } from './components/FeesScreen';
-import { MoreScreen } from './components/MoreScreen';
-import { SWUpdateBanner } from './components/SWUpdateBanner';
-import { useServiceWorkerUpdate } from './hooks/useServiceWorkerUpdate';
-import { ChristmasIntro } from './components/ChristmasIntro';
-import { ChristmasSnowfall } from './components/ChristmasSnowfall';
+import { PrizeCelebrationModal } from './components/PrizeCelebrationModal';
 
-/** Destinos de navegación principal (4 grupos). Cada uno mapea a una o varias pestañas internas. */
-type Screen = 'home' | 'tickets' | 'fees' | 'more';
-/** Pestañas de contenido (7 originales, conservadas). */
 export type Tab = 'resumen' | 'cuotas' | 'socios' | 'sorteos' | 'meses' | 'reparto' | 'ai';
 export type BetStrategy = 'reduced' | 'gauss' | 'balanced' | 'highlow' | 'hot' | 'cold' | 'antidates';
-
-const SCREENS: { id: Screen; label: string; icon: React.ReactNode; tabs: Tab[]; short: string }[] = [
-  { id: 'home', label: 'Inicio', icon: <Calendar className="w-4 h-4" />, tabs: ['resumen'], short: 'Inicio' },
-  { id: 'tickets', label: 'Boletos', icon: <Camera className="w-4 h-4" />, tabs: ['sorteos'], short: 'Boletos' },
-  { id: 'fees', label: 'Cuotas', icon: <Users className="w-4 h-4" />, tabs: ['cuotas', 'socios'], short: 'Cuotas' },
-  { id: 'more', label: 'Más', icon: <Shield className="w-4 h-4" />, tabs: ['meses', 'reparto', 'ai'], short: 'Más' },
-];
 
 const TABS: { id: Tab; label: string; short: string }[] = [
   { id: 'resumen', label: 'Resumen General', short: 'Resumen' },
@@ -68,11 +50,8 @@ const TABS: { id: Tab; label: string; short: string }[] = [
   { id: 'ai', label: 'Asistente IA', short: 'IA' },
 ];
 
-function screenForTab(tab: Tab): Screen {
-  return SCREENS.find((s) => s.tabs.includes(tab))?.id ?? 'home';
-}
-
 const MAX_TICKET_BYTES = 16 * 1024 * 1024;
+const LAST_CELEBRATED_PRIZE_KEY = 'penya_last_celebrated_prize_v2';
 const emptyWinningForm = {
   n1: 1, n2: 2, n3: 3, n4: 4, n5: 5, n6: 6,
   complementario: 7, reintegro: 0, joker: '',
@@ -113,31 +92,13 @@ export default function App() {
   }, []);
   const removeToast = useCallback((id: string) => setToasts((prev) => prev.filter((t) => t.id !== id)), []);
 
-  // Service Worker update detection
-  const { updateAvailable, refreshing: swRefreshing, applyUpdate, dismissUpdate } = useServiceWorkerUpdate(showToast);
-
-  // Christmas intro state
-  const [showChristmasIntro, setShowChristmasIntro] = useState(true);
-  const [showSnowfall, setShowSnowfall] = useState(true);
-
-  // Hide intro after first visit (per session)
-  useEffect(() => {
-    const hasSeenIntro = sessionStorage.getItem('christmasIntroSeen');
-    if (hasSeenIntro) {
-      setShowChristmasIntro(false);
-    } else {
-      setShowChristmasIntro(true);
-      sessionStorage.setItem('christmasIntroSeen', 'true');
-    }
-  }, []);
-
   const onAuthError = useCallback(() => {
     updateAuth(null);
     showToast('error', 'Tu sesión ha caducado. Vuelve a identificarte.', 'Sesión caducada');
   }, [showToast, updateAuth]);
 
   const getAuth = useCallback(() => authRef.current, []);
-  const { syndicate, permissions, isSyncing, lastSyncTime, serverError, commit, updatePermissions, refresh } = useSyncedSyndicate({ getAuth, onAuthError });
+  const { syndicate, permissions, isSyncing, hasSyncedFromServer, lastSyncTime, serverError, commit, updatePermissions, refresh } = useSyncedSyndicate({ getAuth, onAuthError });
 
   const isAdmin = auth?.role === 'admin';
   const canAddBets = isAdmin || permissions.sociosCanAddBets;
@@ -158,7 +119,6 @@ export default function App() {
   }, [showToast, updateAuth]);
 
   // ---------- Interfaces ----------
-  const [activeScreen, setActiveScreen] = useState<Screen>('home');
   const [activeTab, setActiveTab] = useState<Tab>('resumen');
   const [showAdminPinModal, setShowAdminPinModal] = useState(false);
   const [adminPinInput, setAdminPinInput] = useState('');
@@ -168,6 +128,9 @@ export default function App() {
   const [showPermissionsModal, setShowPermissionsModal] = useState(false);
 
   const [showNewDrawModal, setShowNewDrawModal] = useState(false);
+  const [showHistoryModal, setShowHistoryModal] = useState(false);
+  const [selectedMemberForHistory, setSelectedMemberForHistory] = useState<Member | null>(null);
+  const [showDistributeModal, setShowDistributeModal] = useState(false);
   const [copiedNotification, setCopiedNotification] = useState(false);
   const [viewingTicketDraw, setViewingTicketDraw] = useState<DrawRecord | null>(null);
   const [extractingDrawId, setExtractingDrawId] = useState<string | null>(null);
@@ -177,13 +140,18 @@ export default function App() {
   const [betLinesDraft, setBetLinesDraft] = useState<BetLine[]>([]);
   const [isRefreshingResults, setIsRefreshingResults] = useState(false);
   const [newDrawAlert, setNewDrawAlert] = useState<DrawRecord | null>(null);
+  const [highlightedDrawId, setHighlightedDrawId] = useState<string | null>(null);
+  const [celebrationDraw, setCelebrationDraw] = useState<DrawRecord | null>(null);
+  const [clockTick, setClockTick] = useState(0);
   const knownDrawIdsRef = useRef<Set<string> | null>(null);
+  const celebratedDrawIdRef = useRef<string | null>(null);
 
   const [winningForm, setWinningForm] = useState({ ...emptyWinningForm });
+  const [editingPrizeInput, setEditingPrizeInput] = useState<string>('');
   const [drawMonthFilter, setDrawMonthFilter] = useState('all');
   const [onlyPrizesFilter, setOnlyPrizesFilter] = useState(false);
 
-  const [newDrawDate, setNewDrawDate] = useState(() => todayISO());
+  const [newDrawDate, setNewDrawDate] = useState(() => nextPrimitivaDrawDate());
   const [newDrawNumBets, setNewDrawNumBets] = useState(5);
   const [newDrawLines, setNewDrawLines] = useState<{ line: number; numbers: (number | '')[] }[]>(() =>
     Array.from({ length: 5 }, (_, i) => ({
@@ -195,11 +163,15 @@ export default function App() {
   const [newDrawJoker, setNewDrawJoker] = useState('');
   const [newDrawTicketImage, setNewDrawTicketImage] = useState<string | null>(null);
   const [isExtractingTicket, setIsExtractingTicket] = useState(false);
+  const [isSavingDraw, setIsSavingDraw] = useState(false);
+  const savingDrawRef = useRef(false);
   const [extractionStatus, setExtractionStatus] = useState<{ type: 'success' | 'warning' | 'error'; message: string } | null>(null);
   const [previewingNewTicket, setPreviewingNewTicket] = useState(false);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
 
+  const [distributeType, setDistributeType] = useState<'premios' | 'caja' | 'custom'>('caja');
+  const [customDistributeAmount, setCustomDistributeAmount] = useState(50);
   const [showCalculateBetModal, setShowCalculateBetModal] = useState(false);
   const [calcBetCount, setCalcBetCount] = useState(5);
   const [calcBetStrategy, setCalcBetStrategy] = useState<BetStrategy>('reduced');
@@ -208,8 +180,19 @@ export default function App() {
 
   // ---------- Cuotas mensuales, extras y alta/baja de socios ----------
   const [selectedMonth, setSelectedMonth] = useState(() => todayISO().slice(0, 7));
+  const [newMonthInput, setNewMonthInput] = useState(() => todayISO().slice(0, 7));
+  const [showFeeModal, setShowFeeModal] = useState(false);
+  const [feeInput, setFeeInput] = useState(5);
+  const [showExtraModal, setShowExtraModal] = useState(false);
+  const [extraForm, setExtraForm] = useState({
+    memberOrConcept: '', amount: 3, date: todayISO(), notes: '',
+  });
+  const [showMemberModal, setShowMemberModal] = useState(false);
+  const [newMemberForm, setNewMemberForm] = useState({ name: '', notes: '' });
 
   const [aiResponse, setAiResponse] = useState('');
+  const [showFixedQueryModal, setShowFixedQueryModal] = useState(false);
+  const [fixedQueryForm, setFixedQueryForm] = useState({ title: '', description: '', result: '' });
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -218,10 +201,6 @@ export default function App() {
   // ---------- Cálculos derivados ----------
   const totals = useMemo(() => computeTotals(syndicate), [syndicate]);
   const monthlyData = useMemo(() => computeMonthlyData(syndicate, totals), [syndicate, totals]);
-
-  // Christmas intro: stable references to avoid re-renders
-  const christmasMemberNames = useMemo(() => syndicate.members.map(m => m.name), [syndicate.members]);
-  const handleChristmasIntroComplete = useCallback(() => setShowChristmasIntro(false), []);
   const availableMonths = useMemo(() => {
     const keys = new Set<string>();
     syndicate.draws.forEach((d) => keys.add(d.date.slice(0, 7)));
@@ -255,6 +234,61 @@ export default function App() {
     return paid.has(memberId);
   };
 
+  /** Agrupa el histórico arrastrado y todas las cuotas y extras registrados con fecha e importe exactos. */
+  const getMemberPayments = useCallback((member: Member) => {
+    const list: { id: string; date: string; amount: number; concept: string; isHistorical?: boolean; includedInBaseHistorical?: boolean }[] = [];
+    const seenIds = new Set<string>();
+
+    // 1. Pagos históricos base del socio
+    for (const p of member.paymentsHistory) {
+      if (!seenIds.has(p.id)) {
+        seenIds.add(p.id);
+        list.push({
+          id: p.id,
+          date: p.date,
+          amount: p.amount,
+          concept: p.concept || 'Aportación inicial (histórico)',
+          isHistorical: true,
+        });
+      }
+    }
+
+    // 2. Pagos de cuotas mensuales registrados en syndicate.monthlyPayments
+    for (const mp of syndicate.monthlyPayments) {
+      if (mp.memberId === member.id && !seenIds.has(mp.id)) {
+        seenIds.add(mp.id);
+        list.push({
+          id: mp.id,
+          date: mp.date,
+          amount: mp.amount,
+          concept: `Cuota mensual ${monthNameFromKey(mp.month)}`,
+          isHistorical: !!mp.historical,
+          includedInBaseHistorical: !!mp.historical,
+        });
+      }
+    }
+
+    // 3. Aportaciones extraordinarias de este socio en syndicate.extraContributions
+    const nameLower = member.name.trim().toLowerCase();
+    for (const ec of syndicate.extraContributions) {
+      if (
+        (ec.memberOrConcept.trim().toLowerCase() === nameLower || ec.memberOrConcept === member.id) &&
+        !seenIds.has(ec.id)
+      ) {
+        seenIds.add(ec.id);
+        list.push({
+          id: ec.id,
+          date: ec.date,
+          amount: ec.amount,
+          concept: ec.notes ? `Extra: ${ec.notes}` : 'Aportación extraordinaria',
+          isHistorical: false,
+        });
+      }
+    }
+
+    return list.sort((a, b) => b.date.localeCompare(a.date));
+  }, [syndicate.monthlyPayments, syndicate.extraContributions]);
+
   const filteredDraws = useMemo(
     () => syndicate.draws
       .filter((d) => {
@@ -266,11 +300,22 @@ export default function App() {
     [syndicate.draws, drawMonthFilter, onlyPrizesFilter],
   );
 
-  const upcomingDraws = useMemo(() => {
+  useEffect(() => {
+    const timer = window.setInterval(() => setClockTick((tick) => tick + 1), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const inPlayDraws = useMemo(() => {
+    void clockTick;
     return syndicate.draws
-      .filter((draw) => !draw.officialCombination || draw.status === 'pendiente')
+      .filter((draw) => isDrawInPlay(draw))
       .sort((a, b) => a.date.localeCompare(b.date) || a.index - b.index);
-  }, [syndicate.draws]);
+  }, [syndicate.draws, clockTick]);
+
+  const duePendingDraws = useMemo(() => {
+    void clockTick;
+    return dueDrawsWithoutOfficial(syndicate);
+  }, [syndicate, clockTick]);
 
   const prizeDraws = useMemo(
     () => syndicate.draws.filter((draw) => draw.prizeWon > 0).sort((a, b) => b.date.localeCompare(a.date) || b.index - a.index),
@@ -278,40 +323,92 @@ export default function App() {
   );
 
   const officialDraws = useMemo(
-    () => syndicate.draws.filter((draw) => draw.officialCombination).sort((a, b) => b.date.localeCompare(a.date) || b.index - a.index),
+    () =>
+      syndicate.draws
+        .filter((draw) => draw.officialCombination || draw.prizeWon > 0)
+        .sort((a, b) => b.date.localeCompare(a.date) || b.index - a.index),
     [syndicate.draws],
   );
 
-  /** Aviso en pantalla para todos los jugadores cuando aparece un boleto nuevo.
-   * Solo muestra la primera vez que entra cada socio después de añadir un boleto.
-   * NO muestra aviso si el sorteo ya tiene combinación oficial o ya no está pendiente.
-   * Usa sessionStorage para recordar el último índice visto en esta sesión. */
+  const celebratedCandidateDraws = useMemo(
+    () =>
+      officialDraws.filter(
+        (draw) => draw.prizeWon > 0 || (draw.officialCombination && evaluateDrawPrize(draw).variableCategories.length > 0),
+      ),
+    [officialDraws],
+  );
+
+  const markCelebrationSeen = useCallback((draw: DrawRecord) => {
+    celebratedDrawIdRef.current = draw.id;
+    try {
+      localStorage.setItem(LAST_CELEBRATED_PRIZE_KEY, JSON.stringify({ id: draw.id, date: draw.date }));
+    } catch {
+      // Ignorar si el almacenamiento local no está disponible.
+    }
+  }, []);
+
+  /** Celebración festiva única por sorteo premiado: sólo se marca como vista cuando el socio la cierra o interactúa con ella. */
+  useEffect(() => {
+    if (!hasSyncedFromServer) return;
+    const latestWinning = celebratedCandidateDraws[0];
+    if (!latestWinning) return;
+    if (celebratedDrawIdRef.current === latestWinning.id) return;
+
+    let saved: { id?: string; date?: string } | null = null;
+    try {
+      const raw = localStorage.getItem(LAST_CELEBRATED_PRIZE_KEY);
+      if (raw) saved = JSON.parse(raw) as { id?: string; date?: string };
+    } catch {
+      saved = null;
+    }
+
+    if (!saved?.id) {
+      // Primera apertura con esta función: celebra si el último sorteo celebrado tiene premio; si no, registra sin molestar.
+      const latestOfficial = officialDraws[0];
+      if (latestOfficial && latestOfficial.id === latestWinning.id) {
+        celebratedDrawIdRef.current = latestWinning.id;
+        setCelebrationDraw(latestWinning);
+      } else {
+        markCelebrationSeen(latestWinning);
+      }
+      return;
+    }
+
+    const savedDate = typeof saved.date === 'string' ? saved.date : '';
+    if (latestWinning.id !== saved.id && latestWinning.date >= savedDate) {
+      celebratedDrawIdRef.current = latestWinning.id;
+      setCelebrationDraw(latestWinning);
+    } else {
+      celebratedDrawIdRef.current = latestWinning.id;
+    }
+  }, [hasSyncedFromServer, celebratedCandidateDraws, officialDraws, markCelebrationSeen]);
+
+  /** Aviso en pantalla para todos los jugadores cuando aparece un boleto nuevo. */
   useEffect(() => {
     const ids = new Set(syndicate.draws.map((draw) => draw.id));
     if (knownDrawIdsRef.current === null) {
       knownDrawIdsRef.current = ids;
-      try {
-        const seen = sessionStorage.getItem('lastSeenDrawIndex');
-        if (seen) knownDrawIdsRef.current = new Set(syndicate.draws.filter(d => d.index <= Number(seen)).map(d => d.id));
-      } catch {}
       return;
     }
-    // Solo considerar sorteos pendientes (sin combinación oficial) para avisar
-    const pendingDraws = syndicate.draws.filter(d => !d.officialCombination && d.status === 'pendiente');
-    const fresh = pendingDraws.filter((draw) => !knownDrawIdsRef.current!.has(draw.id));
+    const fresh = syndicate.draws.filter((draw) => !knownDrawIdsRef.current!.has(draw.id));
     knownDrawIdsRef.current = ids;
     if (fresh.length === 0) return;
     const latest = [...fresh].sort((a, b) => b.index - a.index)[0];
-    const lastSeen = Number(sessionStorage.getItem('lastSeenDrawIndex') ?? '0');
-    if (latest.index <= lastSeen) return;
+    if (!isDrawInPlay(latest)) return;
     setNewDrawAlert(latest);
     showToast(
       'info',
       `Nuevo boleto de la peña: sorteo #${latest.index} (${latest.displayDate}) por ${money(latest.betCost)}.`,
       'Aviso para los jugadores',
     );
-    sessionStorage.setItem('lastSeenDrawIndex', String(latest.index));
   }, [syndicate.draws, showToast]);
+
+  const visibleNewDrawAlert = useMemo(() => {
+    void clockTick;
+    if (!newDrawAlert) return null;
+    const latestState = syndicate.draws.find((draw) => draw.id === newDrawAlert.id) ?? newDrawAlert;
+    return isDrawInPlay(latestState) ? latestState : null;
+  }, [newDrawAlert, syndicate.draws, clockTick]);
 
   const perMember = useCallback((amount: number) => roundMoney(amount / memberCount), [memberCount]);
   const firstJoinedDate = useMemo(
@@ -341,27 +438,26 @@ export default function App() {
     );
   };
 
-  const handleChangeAdminPin = async (currentPin: string, nextPin: string): Promise<boolean> => {
-    if (!isAdmin || !auth) return false;
-    const newPin = nextPin.trim();
+  const handleChangeAdminPin = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!isAdmin || !auth) return;
+    const newPin = newPinInput.trim();
     if (newPin.length < 4) {
       showToast('error', 'El nuevo PIN debe tener al menos 4 caracteres.', 'Error en PIN');
-      return false;
+      return;
     }
-    if (!currentPin.trim()) {
+    if (!currentPinInput.trim()) {
       showToast('error', 'Introduce el PIN actual para poder cambiarlo.', 'Error en PIN');
-      return false;
+      return;
     }
     try {
-      const nextAuth = await changeAdminPin(currentPin.trim(), newPin, auth);
+      const nextAuth = await changeAdminPin(currentPinInput.trim(), newPin, auth);
       updateAuth(nextAuth || auth);
       setNewPinInput('');
       setCurrentPinInput('');
       showToast('success', 'PIN de administrador actualizado. Las sesiones anteriores han quedado cerradas.', 'Seguridad Actualizada');
-      return true;
     } catch (error: any) {
       showToast('error', error.message || 'No se pudo cambiar el PIN.', 'Error en PIN');
-      return false;
     }
   };
 
@@ -529,7 +625,7 @@ export default function App() {
         img.crossOrigin = 'anonymous';
         img.onload = () => {
           try {
-            const maxDim = 1400;
+            const maxDim = 1200;
             let { width, height } = img;
             if (width > maxDim || height > maxDim) {
               const scale = maxDim / Math.max(width, height);
@@ -542,7 +638,7 @@ export default function App() {
             const ctx = canvas.getContext('2d');
             if (!ctx) throw new Error('Canvas no disponible');
             ctx.drawImage(img, 0, 0, width, height);
-            const compressed = canvas.toDataURL('image/jpeg', 0.84);
+            const compressed = canvas.toDataURL('image/jpeg', 0.78);
             if (revoke) URL.revokeObjectURL(url);
             resolve(compressed);
           } catch {
@@ -597,7 +693,7 @@ export default function App() {
 
   const openNewDrawModal = (presetLines?: BetLine[] | unknown) => {
     const lines = Array.isArray(presetLines) ? (presetLines as BetLine[]) : undefined;
-    const date = todayISO();
+    const date = nextPrimitivaDrawDate();
     setNewDrawDate(date);
     const count = lines?.length ? lines.length : Math.min(8, Math.max(1, syndicate.costPerDraw || 5));
     setNewDrawNumBets(count);
@@ -627,11 +723,11 @@ export default function App() {
 
   const handleCreateDraw = async (event: FormEvent) => {
     event.preventDefault();
+    if (savingDrawRef.current) return;
     if (!canAddBets) {
       showToast('error', 'El administrador no ha habilitado el permiso para añadir apuestas.');
       return;
     }
-    if (!isAdmin && !(await ensureSocioAuth())) return;
 
     const parsedLines: BetLine[] = [];
     for (const item of newDrawLines) {
@@ -659,44 +755,76 @@ export default function App() {
       return;
     }
 
-    const reintegroVal = newDrawReintegro !== '' ? Number(newDrawReintegro) : 0;
-    const betCost = parsedLines.length;
-
-    const cleanJoker = newDrawJoker.trim();
-    const hasValidJoker = /^\d{7}$/.test(cleanJoker);
-
-    const record: DrawRecord = {
-      id: `d_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      index: nextDrawIndex(syndicate.draws),
-      date: newDrawDate,
-      displayDate: formatDateShort(newDrawDate),
-      dayOfWeek: weekdayFromDate(newDrawDate),
-      betCost: roundMoney(betCost),
-      prizeWon: 0,
-      lines: parsedLines,
-      winningCombination: {
-        numbers: parsedLines[0].numbers,
-        complementario: 0,
-        reintegro: reintegroVal,
-        joker: hasValidJoker ? cleanJoker : undefined,
-      },
-      jokerPlayed: hasValidJoker,
-      createdBy: isAdmin ? 'admin' : 'socio',
-      ticketImage: newDrawTicketImage || undefined,
-      status: 'pendiente',
-    };
-
-    const ok = await commit((prev) => ({ ...prev, draws: [...prev.draws, record] }), 'draws');
-    if (!ok) {
-      showToast('error', 'No se pudo guardar el boleto en el servidor.');
+    const linesSignature = parsedLines.map((line) => line.numbers.join(',')).join('|');
+    const identicalExisting = syndicate.draws.find((draw) => {
+      if (draw.date !== newDrawDate) return false;
+      const existingSig = drawBetLines(draw).map((line) => line.numbers.join(',')).join('|');
+      return existingSig === linesSignature;
+    });
+    if (identicalExisting) {
+      showToast(
+        'info',
+        `Este mismo boleto ya está guardado en el sorteo #${identicalExisting.index} (${identicalExisting.displayDate}).`,
+        'Boleto ya registrado',
+      );
+      setShowNewDrawModal(false);
+      setActiveTab('resumen');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
     }
-    setShowNewDrawModal(false);
-    showToast(
-      'success',
-      `Boleto #${record.index} guardado con ${parsedLines.length} apuestas (${money(betCost)}).`,
-      'Boleto Registrado',
-    );
+
+    savingDrawRef.current = true;
+    setIsSavingDraw(true);
+    try {
+      if (!isAdmin && !(await ensureSocioAuth())) return;
+
+      const reintegroVal = newDrawReintegro !== '' ? Number(newDrawReintegro) : 0;
+      const betCost = parsedLines.length;
+      const cleanJoker = newDrawJoker.trim();
+      const hasValidJoker = /^\d{7}$/.test(cleanJoker);
+
+      const baseRecord: DrawRecord = {
+        id: `d_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        index: nextDrawIndex(syndicate.draws),
+        date: newDrawDate,
+        displayDate: formatDateShort(newDrawDate),
+        dayOfWeek: weekdayFromDate(newDrawDate),
+        betCost: roundMoney(betCost),
+        prizeWon: 0,
+        lines: parsedLines,
+        winningCombination: {
+          numbers: parsedLines[0].numbers,
+          complementario: 0,
+          reintegro: reintegroVal,
+          joker: hasValidJoker ? cleanJoker : undefined,
+        },
+        jokerPlayed: hasValidJoker,
+        createdBy: isAdmin ? 'admin' : 'socio',
+        ticketImage: newDrawTicketImage || undefined,
+        status: 'pendiente',
+      };
+
+      let savedIndex = baseRecord.index;
+      const ok = await commit((prev) => {
+        savedIndex = nextDrawIndex(prev.draws);
+        return { ...prev, draws: [...prev.draws, { ...baseRecord, index: savedIndex }] };
+      }, 'draws');
+      if (!ok) {
+        showToast('error', 'No se pudo guardar el boleto en el servidor.');
+        return;
+      }
+      setShowNewDrawModal(false);
+      setActiveTab('resumen');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      showToast(
+        'success',
+        `Boleto #${savedIndex} guardado con ${parsedLines.length} apuestas (${money(betCost)}).`,
+        'Boleto Registrado',
+      );
+    } finally {
+      savingDrawRef.current = false;
+      setIsSavingDraw(false);
+    }
   };
 
   const handleDeleteDraw = async (draw: DrawRecord) => {
@@ -718,23 +846,6 @@ export default function App() {
   };
 
   /** Marca o desmarca la cuota de un socio en el mes visible del tablero. */
-  /** Recalcula el total aportado de un socio sumando: histórico + cuotas no históricas + extras. */
-  const calculateMemberTotalPaid = useCallback((member: Member, monthlyPayments: MonthlyPaymentRecord[], extraContributions: ExtraContribution[]): number => {
-    let total = 0;
-    // Histórico
-    total += member.paymentsHistory.reduce((acc, p) => acc + p.amount, 0);
-    // Cuotas mensuales no históricas
-    total += monthlyPayments
-      .filter((p) => p.memberId === member.id && !p.historical)
-      .reduce((acc, p) => acc + p.amount, 0);
-    // Aportaciones extras (match por nombre o ID)
-    const nameLower = member.name.trim().toLowerCase();
-    total += extraContributions
-      .filter((e) => e.memberOrConcept.trim().toLowerCase() === nameLower || e.memberOrConcept === member.id)
-      .reduce((acc, e) => acc + e.amount, 0);
-    return roundMoney(total);
-  }, []);
-
   const handleToggleMonthlyPayment = async (memberId: string) => {
     if (!isAdmin) {
       showToast('error', 'Solo el administrador puede marcar cuotas pagadas.');
@@ -761,18 +872,12 @@ export default function App() {
       return {
         ...prev,
         monthlyPayments,
-        // El estado "al día" sigue al mes más reciente controlado.
-        members: activeMonth === latestMonth
-          ? prev.members.map((member) =>
-              member.id === memberId
-                ? { ...member, isUpToDate: paid.has(member.id), totalPaid: calculateMemberTotalPaid(member, monthlyPayments, prev.extraContributions) }
-                : member
-            )
-          : prev.members.map((member) =>
-              member.id === memberId
-                ? { ...member, totalPaid: calculateMemberTotalPaid(member, monthlyPayments, prev.extraContributions) }
-                : member
-            ),
+        // El estado "al día" sigue al mes más reciente controlado y recalculamos totalPaid.
+        members: prev.members.map((member) => ({
+          ...member,
+          isUpToDate: activeMonth === latestMonth && member.id === memberId ? paid.has(member.id) : member.isUpToDate,
+          totalPaid: memberTotalContributed(member, monthlyPayments, prev.extraContributions),
+        })),
       };
     });
     if (!ok) {
@@ -788,19 +893,20 @@ export default function App() {
     );
   };
 
-  const handleAddMonth = async (key: string) => {
+  const handleAddMonth = async (event: FormEvent) => {
+    event.preventDefault();
     if (!isAdmin) return;
-    const monthKey = key.trim();
-    if (!/^\d{4}-\d{2}$/.test(monthKey)) {
+    const key = newMonthInput.trim();
+    if (!/^\d{4}-\d{2}$/.test(key)) {
       showToast('error', 'Selecciona un mes válido (AAAA-MM).', 'Error en mes');
       return;
     }
-    if (syndicate.months.includes(monthKey)) {
+    if (syndicate.months.includes(key)) {
       showToast('info', 'Ese mes ya está en el tablero.', 'Mes existente');
       return;
     }
-    const months = [...syndicate.months, monthKey].sort((a, b) => a.localeCompare(b));
-    const isNewLatest = monthKey > latestMonth;
+    const months = [...syndicate.months, key].sort((a, b) => a.localeCompare(b));
+    const isNewLatest = key > latestMonth;
     const ok = await commit((prev) => ({
       ...prev,
       months,
@@ -810,13 +916,15 @@ export default function App() {
       showToast('error', 'No se pudo añadir el mes.');
       return;
     }
-    setSelectedMonth(monthKey);
-    showToast('success', `${monthNameFromKey(monthKey)} añadido al tablero de cuotas.`, 'Mes Añadido');
+    setSelectedMonth(key);
+    setNewMonthInput(todayISO().slice(0, 7));
+    showToast('success', `${monthNameFromKey(key)} añadido al tablero de cuotas.`, 'Mes Añadido');
   };
 
-  const handleUpdateFee = async (feeValue: number) => {
+  const handleUpdateFee = async (event: FormEvent) => {
+    event.preventDefault();
     if (!isAdmin) return;
-    const fee = roundMoney(Number(feeValue));
+    const fee = roundMoney(Number(feeInput));
     if (!Number.isFinite(fee) || fee <= 0) {
       showToast('error', 'La cuota mensual debe ser superior a 0 €.', 'Error en cuota');
       return;
@@ -826,13 +934,15 @@ export default function App() {
       showToast('error', 'No se pudo actualizar la cuota mensual.');
       return;
     }
+    setShowFeeModal(false);
     showToast('success', `Cuota mensual actualizada a ${money(fee)} por socio.`, 'Cuota Configurada');
   };
 
-  const handleAddExtra = async (input: Omit<ExtraContribution, 'id'>) => {
+  const handleAddExtra = async (event: FormEvent) => {
+    event.preventDefault();
     if (!isAdmin) return;
-    const concept = input.memberOrConcept.trim();
-    const amount = roundMoney(Number(input.amount));
+    const concept = extraForm.memberOrConcept.trim();
+    const amount = roundMoney(Number(extraForm.amount));
     if (!concept) {
       showToast('error', 'Indica el socio o el concepto de la aportación.', 'Error en extra');
       return;
@@ -845,25 +955,26 @@ export default function App() {
       id: `ec_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       memberOrConcept: concept,
       amount,
-      date: input.date || todayISO(),
-      notes: (input.notes ?? '').trim(),
+      date: extraForm.date || todayISO(),
+      notes: extraForm.notes.trim(),
     };
     const ok = await commit((prev) => {
       const extraContributions = [...prev.extraContributions, record];
       return {
         ...prev,
         extraContributions,
-        members: prev.members.map((member) =>
-          member.name.trim().toLowerCase() === concept.toLowerCase() || member.id === concept
-            ? { ...member, totalPaid: calculateMemberTotalPaid(member, prev.monthlyPayments, extraContributions) }
-            : member
-        ),
+        members: prev.members.map((member) => ({
+          ...member,
+          totalPaid: memberTotalContributed(member, prev.monthlyPayments, extraContributions),
+        })),
       };
     });
     if (!ok) {
       showToast('error', 'No se pudo guardar la aportación extra.');
       return;
     }
+    setShowExtraModal(false);
+    setExtraForm({ memberOrConcept: '', amount: 3, date: todayISO(), notes: '' });
     showToast('success', `Aportación extra de ${money(amount)} registrada para ${concept}.`, 'Extra Añadido');
   };
 
@@ -871,23 +982,22 @@ export default function App() {
     if (!isAdmin || !confirm(`¿Eliminar la aportación extra de ${extra.memberOrConcept} por ${money(extra.amount)}?`)) return;
     const ok = await commit((prev) => {
       const extraContributions = prev.extraContributions.filter((e) => e.id !== extra.id);
-      const conceptLower = extra.memberOrConcept.trim().toLowerCase();
       return {
         ...prev,
         extraContributions,
-        members: prev.members.map((member) =>
-          member.name.trim().toLowerCase() === conceptLower || member.id === extra.memberOrConcept
-            ? { ...member, totalPaid: calculateMemberTotalPaid(member, prev.monthlyPayments, extraContributions) }
-            : member
-        ),
+        members: prev.members.map((member) => ({
+          ...member,
+          totalPaid: memberTotalContributed(member, prev.monthlyPayments, extraContributions),
+        })),
       };
     });
     showToast(ok ? 'info' : 'error', ok ? 'Aportación extra eliminada. La caja se ha recalculado.' : 'No se pudo eliminar la aportación.', 'Extra Eliminado');
   };
 
-  const handleAddMember = async (input: { name: string; notes?: string }) => {
+  const handleAddMember = async (event: FormEvent) => {
+    event.preventDefault();
     if (!isAdmin) return;
-    const name = input.name.trim();
+    const name = newMemberForm.name.trim();
     if (!name) {
       showToast('error', 'Escribe el nombre del nuevo socio.', 'Error al añadir socio');
       return;
@@ -903,7 +1013,7 @@ export default function App() {
       joinedDate: todayISO(),
       isUpToDate: false,
       balance: 0,
-      notes: input.notes?.trim() || undefined,
+      notes: newMemberForm.notes.trim() || undefined,
       paymentsHistory: [],
     };
     const ok = await commit((prev) => ({ ...prev, members: [...prev.members, record] }));
@@ -911,12 +1021,19 @@ export default function App() {
       showToast('error', 'No se pudo añadir el socio.');
       return;
     }
+    setShowMemberModal(false);
+    setNewMemberForm({ name: '', notes: '' });
     showToast('success', `${name} añadido a la peña. Su cuota queda pendiente en ${monthNameFromKey(latestMonth)}.`, 'Socio Añadido');
   };
 
   const handleDeleteMember = async (member: Member) => {
     if (!isAdmin) return;
-    const carried = calculateMemberTotalPaid(member, syndicate.monthlyPayments, syndicate.extraContributions);
+    const carried = roundMoney(
+      memberHistoricalPaid(member)
+      + syndicate.monthlyPayments
+        .filter((p) => p.memberId === member.id && !p.historical)
+        .reduce((acc, p) => acc + p.amount, 0),
+    );
     const warning = carried > 0
       ? ` Su importe histórico (${money(carried)}) se conservará en Extras para no alterar la caja.`
       : '';
@@ -939,26 +1056,24 @@ export default function App() {
     showToast(ok ? 'info' : 'error', ok ? `${member.name} dado de baja.` : 'No se pudo dar de baja al socio.', 'Socio Eliminado');
   };
 
-  const handleExecuteDistribution = async (
-    type: 'premios' | 'caja' | 'custom',
-    customAmount: number,
-  ): Promise<boolean> => {
-    if (!isAdmin) return false;
-    const rawAmount = type === 'premios'
+  const handleExecuteDistribution = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!isAdmin) return;
+    const rawAmount = distributeType === 'premios'
       ? totals.totalPremios
-      : type === 'caja'
+      : distributeType === 'caja'
         ? totals.totalCaja
-        : Number(customAmount);
+        : Number(customDistributeAmount);
 
     if (!Number.isFinite(rawAmount) || rawAmount <= 0 || rawAmount > totals.totalCaja) {
       showToast('error', `La cantidad a repartir debe estar entre 0,01 € y ${money(totals.totalCaja)}.`, 'Error en reparto');
-      return false;
+      return;
     }
     const amount = roundMoney(rawAmount);
     const share = perMember(amount);
     if (share <= 0) {
       showToast('error', 'El importe por socio debe ser superior a 0 €.');
-      return false;
+      return;
     }
 
     const ok = await commit((prev) => ({
@@ -966,15 +1081,15 @@ export default function App() {
       members: prev.members.map((member) => ({ ...member, balance: roundMoney(member.balance + share) })),
       distributions: [
         ...prev.distributions,
-        { id: `dist_${Date.now()}`, date: todayISO(), type, amount, perMember: share },
+        { id: `dist_${Date.now()}`, date: todayISO(), type: distributeType, amount, perMember: share },
       ],
     }));
     if (!ok) {
       showToast('error', 'No se pudo ejecutar el reparto.');
-      return false;
+      return;
     }
+    setShowDistributeModal(false);
     showToast('success', `Reparto completado: ${money(share)} por socio (total ${money(amount)}). La caja ya refleja el pago.`, 'Reparto Exitoso');
-    return true;
   };
 
   const handleUploadTicketPhoto = async (drawId: string) => {
@@ -1027,7 +1142,7 @@ export default function App() {
         draws: prev.draws.map((draw) => draw.id !== drawId ? draw : {
           ...draw,
           ticketImage: dataUrl,
-          // Conserva la fecha y día del sorteo ya creado (clave en boletos de jueves + sábado).
+          // Conserva la fecha y día del sorteo ya creado (clave en boletos de lunes, jueves y sábado).
           betCost: extracted.lines ? betLinesCost(extracted.lines) : (extracted.betCost ?? draw.betCost),
           lines: extracted.lines ?? draw.lines,
           jokerPlayed: extracted.jokerPlayed === true,
@@ -1115,6 +1230,7 @@ export default function App() {
   const handleOpenWinningModal = (draw: DrawRecord, kind: 'bet' | 'official' = 'bet', line = 1) => {
     setEditingWinningDraw(draw);
     setEditingCombinationKind(kind);
+    setEditingPrizeInput('');
     if (kind === 'bet') {
       const lines = drawBetLines(draw);
       const draft = lines.length ? lines : [{ line: 1, numbers: [1, 2, 3, 4, 5, 6] }];
@@ -1212,7 +1328,7 @@ export default function App() {
       const ok = await commit((prev) => ({
         ...prev,
         draws: prev.draws.map((draw) => (draw.id === editingWinningDraw.id
-          ? { ...draw, lines, betCost: betLinesCost(lines), winningCombination: undefined }
+          ? applyAutomaticDrawPrize({ ...draw, lines, betCost: betLinesCost(lines), winningCombination: undefined }, false)
           : draw)),
       }));
       if (!ok) {
@@ -1220,7 +1336,7 @@ export default function App() {
         return;
       }
       setEditingWinningDraw(null);
-      showToast('success', `${lines.length} apuestas guardadas para el sorteo #${editingWinningDraw.index}.`, 'Apuestas Guardadas');
+      showToast('success', `${lines.length} apuestas guardadas y comprobadas para el sorteo #${editingWinningDraw.index}.`, 'Apuestas Guardadas');
       return;
     }
 
@@ -1229,45 +1345,47 @@ export default function App() {
       showToast('error', 'Revisa los números: 6 valores distintos del 1 al 49, complementario distinto y reintegro del 0 al 9.', 'Combinación no válida');
       return;
     }
+    const parsedManualPrize = editingPrizeInput.trim() !== '' ? roundMoney(Math.max(0, Number(editingPrizeInput))) : null;
+    const hasManualPrize = parsedManualPrize !== null && Number.isFinite(parsedManualPrize);
     const ok = await commit((prev) => ({
       ...prev,
-      draws: prev.draws.map((draw) => (draw.id === editingWinningDraw.id
-        ? {
+      draws: prev.draws.map((draw) => {
+        if (draw.id !== editingWinningDraw.id) return draw;
+        const updated = applyAutomaticDrawPrize({
           ...draw,
           status: 'jugado' as const,
           officialCombination: draw.jokerPlayed ? combination : { ...combination, joker: undefined },
-        }
-        : draw)),
+        }, false);
+        return hasManualPrize ? { ...updated, prizeWon: parsedManualPrize } : updated;
+      }),
     }));
     if (!ok) {
       showToast('error', 'No se pudo guardar la combinación.');
       return;
     }
     setEditingWinningDraw(null);
-    showToast('success', `Combinación oficial actualizada para el sorteo #${editingWinningDraw.index}.`, 'Combinación Guardada');
+    showToast('success', `Combinación oficial y premio comprobados para el sorteo #${editingWinningDraw.index}.`, 'Combinación Guardada');
   };
 
   const handleRefreshResults = async () => {
-    if (!isAdmin) {
-      showToast('error', 'Sólo el administrador puede actualizar los resultados.');
+    const session = isAdmin ? authRef.current : await ensureSocioAuth();
+    if (!session) {
+      showToast('error', 'No se pudo iniciar la comprobación de resultados.');
       return;
     }
     setIsRefreshingResults(true);
     try {
-      const response = await apiFetch('/api/results/refresh', { method: 'POST' }, authRef.current);
+      const response = await apiFetch('/api/results/refresh', { method: 'POST' }, session);
       const data = await response.json();
       await refresh();
-      const pending = Number(data.pending) || 0;
-      showToast(
-        pending > 0 ? 'info' : 'success',
-        data.updated
-          ? `Se añadieron ${data.updated} combinaciones oficiales nuevas.`
-          : pending > 0
-            ? `No se pudo recuperar aún la combinación oficial de ${pending} sorteo(s). Se reintentará automáticamente.`
-            : 'Todas las combinaciones oficiales ya estaban al día.',
-        'Resultados Actualizados',
-      );
+      const message = data.updated
+        ? `Se actualizaron ${data.updated} sorteo${data.updated === 1 ? '' : 's'} con resultados y premios oficiales.`
+        : data.pending > 0
+          ? `Queda${data.pending === 1 ? '' : 'n'} ${data.pending} boleto${data.pending === 1 ? '' : 's'} pendiente${data.pending === 1 ? '' : 's'} de publicación oficial.`
+          : 'Todas las combinaciones oficiales y premios ya estaban al día.';
+      showToast(data.updated ? 'success' : 'info', message, 'Comprobación de Resultados');
     } catch (error: any) {
+      if (error instanceof AuthError) updateAuth(null);
       showToast('error', error.message || 'No se pudieron recuperar los resultados.', 'Error');
     } finally {
       setIsRefreshingResults(false);
@@ -1378,7 +1496,7 @@ export default function App() {
         `📊 *ARRASTRE DE MESES (${syndicate.name})* 🎰\n\n` +
         `${monthLines.join('\n')}\n\n` +
         `🏦 *Caja actual acumulada:* *${money(totals.totalCaja)}*\n` +
-        `✨ Cubiertos los próximos *${totals.futureDrawsPossible} sorteos* (~${Math.floor(totals.futureDrawsPossible / 2)} semanas).\n\n` +
+        `✨ Cubiertos los próximos *${totals.futureDrawsPossible} sorteos* (~${Math.floor(totals.futureDrawsPossible / 3)} semanas jugando lunes, jueves y sábado).\n\n` +
         appLink
       );
     }
@@ -1403,7 +1521,7 @@ export default function App() {
       return `${buildAiTabShareMessage(stats)}\n\n${appLink}`;
     }
 
-    const nextPending = upcomingDraws[0];
+    const nextPending = inPlayDraws[0];
     const upcomingLine = nextPending
       ? `\n🎫 *Próximo sorteo pendiente:* ${nextPending.dayOfWeek} ${nextPending.displayDate} (${drawBetLines(nextPending).length} apuestas · ${money(nextPending.betCost)})\n`
       : '';
@@ -1412,7 +1530,7 @@ export default function App() {
       `📢 *RESUMEN DE NUESTRA PEÑA (${syndicate.name})* 🎰\n` +
       `📅 *Fecha:* ${new Date().toLocaleDateString('es-ES')}\n\n` +
       `👥 *Socios:* ${syndicate.members.length} (${paidThisMonth.size} con la cuota de ${monthNameFromKey(activeMonth)} pagada, de ${money(syndicate.monthlyFee)} por socio)\n` +
-      `💰 *Total histórico + extras:* ${money(totals.totalPagado)} (extras: ${money(totals.totalExtras)})\n` +
+      `💰 *Total aportado:* ${money(totals.totalPagado)} (histórico ${money(totals.totalHistórico)} + cuotas ${money(totals.totalCuotas)} + extras ${money(totals.totalExtras)})\n` +
       `🎟️ *Total jugado:* ${money(totals.totalJugado)} (${syndicate.draws.reduce((acc, draw) => acc + drawBetLines(draw).length, 0)} apuestas de 1 €)\n` +
       `🏆 *Premios ganados:* ${money(totals.totalPremios)}\n` +
       `💸 *Ya repartido:* ${money(totals.totalDistribuido)}\n` +
@@ -1486,7 +1604,7 @@ export default function App() {
   const [officialStats, setOfficialStats] = useState<OfficialStats | null>(null);
   const [isLoadingStats, setIsLoadingStats] = useState(false);
 
-  /** Fallback local si el servidor o las fuentes oficiales no responden. */
+  /** Fallback local si el servidor o laprimitiva.info no responden. */
   const localStatsForRange = useCallback((from: string, to: string): OfficialStats => {
     const recentDraws = syndicate.draws.filter((draw) => draw.date >= from && draw.date <= to && draw.officialCombination);
     const numberCounts = new Map<number, number>();
@@ -2032,24 +2150,26 @@ export default function App() {
     await showFixedResult(query.result, 'Resultado copiado al portapapeles.');
   };
 
-  const handleAddFixedQuery = async (form: { title: string; description: string; result: string }): Promise<boolean> => {
-    if (!isAdmin) return false;
-    const title = form.title.trim();
-    const result = form.result.trim();
-    if (!title || !result) return false;
+  const handleAddFixedQuery = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!isAdmin) return;
+    const title = fixedQueryForm.title.trim();
+    const result = fixedQueryForm.result.trim();
+    if (!title || !result) return;
     const query: FixedQuery = {
       id: `fq_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       title,
-      description: form.description.trim(),
+      description: fixedQueryForm.description.trim(),
       result,
     };
     const ok = await commit((prev) => ({ ...prev, fixedQueries: [...prev.fixedQueries, query] }));
     if (ok) {
+      setFixedQueryForm({ title: '', description: '', result: '' });
+      setShowFixedQueryModal(false);
       showToast('success', 'Opción fija añadida y sincronizada con todos los socios.', 'Opción añadida');
     } else {
       showToast('error', 'No se pudo guardar la opción fija.', 'Error');
     }
-    return ok;
   };
 
   const handleDeleteFixedQuery = async (id: string) => {
@@ -2082,11 +2202,29 @@ export default function App() {
     }
   };
 
+  const handleViewDrawDetails = useCallback((draw: DrawRecord) => {
+    setNewDrawAlert(null);
+    setDrawMonthFilter('all');
+    setOnlyPrizesFilter(false);
+    setActiveTab('sorteos');
+    setHighlightedDrawId(draw.id);
+    if (draw.ticketImage) {
+      setViewingTicketDraw(draw);
+    }
+    window.setTimeout(() => {
+      document.getElementById(`draw-card-${draw.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 120);
+    window.setTimeout(() => {
+      setHighlightedDrawId((curr) => (curr === draw.id ? null : curr));
+    }, 4500);
+  }, []);
+
   const renderDrawCard = (draw: DrawRecord, compact = false) => (
     <DrawCard
       key={draw.id}
       draw={draw}
       compact={compact}
+      highlighted={highlightedDrawId === draw.id}
       canUploadTicket={canAddBets}
       isAdmin={isAdmin}
       canDelete={canDeleteDraw(draw)}
@@ -2117,21 +2255,9 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-slate-900 text-slate-100 flex flex-col font-sans relative">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-slate-900 text-slate-100 flex flex-col font-sans">
       <input type="file" ref={fileInputRef} accept="image/*" className="hidden" onChange={handleFileInputChange} />
       <input type="file" ref={importInputRef} accept="application/json" className="hidden" onChange={handleImportData} />
-
-      {/* Christmas Snowfall */}
-      <ChristmasSnowfall enabled={showSnowfall} intensity="medium" />
-
-      {/* Christmas Intro */}
-      {showChristmasIntro && (
-        <ChristmasIntro
-          onComplete={handleChristmasIntroComplete}
-          memberNames={christmasMemberNames}
-          duration={10000}
-        />
-      )}
 
       {/* ---------- CABECERA FIJA ---------- */}
       <header className="sticky top-0 z-40 border-b border-slate-800 bg-slate-950/95 backdrop-blur pt-[env(safe-area-inset-top)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)]">
@@ -2139,17 +2265,11 @@ export default function App() {
           {/* Fila principal: Logo + Nombre completo de la peña + Acciones (en tablet/escritorio) */}
           <div className="flex items-center justify-between gap-3 min-w-0">
             <div className="flex min-w-0 flex-1 items-center gap-2.5 sm:gap-3">
-              <div className="relative">
-                <img
-                  src="/icons/icon-192.png"
-                  alt={syndicate.name}
-                  className="w-9 h-9 sm:w-11 sm:h-11 shrink-0 rounded-xl object-cover border border-amber-500/40 shadow-md shadow-amber-500/15"
-                />
-                {/* Mini decoración navideña en el logo */}
-                <div className="absolute -top-1 -right-1 w-6 h-6 sm:w-7 sm:h-7">
-                  <TreePine className="w-full h-full text-emerald-400/80 animate-bounce-gentle drop-shadow-sm" />
-                </div>
-              </div>
+              <img
+                src="/icons/icon-192.png"
+                alt={syndicate.name}
+                className="w-9 h-9 sm:w-11 sm:h-11 shrink-0 rounded-xl object-cover border border-amber-500/40 shadow-md shadow-amber-500/15"
+              />
               <div className="min-w-0 flex-1">
                 <div className="text-[15px] sm:text-lg font-extrabold tracking-tight text-white leading-tight break-words">
                   {syndicate.name}
@@ -2217,20 +2337,6 @@ export default function App() {
                 </button>
               )}
 
-              {/* Toggle nieve navideña */}
-              <button
-                onClick={() => setShowSnowfall(!showSnowfall)}
-                className={`h-9 w-9 rounded-lg transition-colors flex items-center justify-center shrink-0 ${
-                  showSnowfall
-                    ? 'bg-sky-500/15 text-sky-400 border border-sky-500/40 hover:bg-sky-500/25'
-                    : 'bg-slate-800 text-slate-400 border border-slate-700 hover:bg-slate-700'
-                }`}
-                title={showSnowfall ? 'Desactivar nieve navideña' : 'Activar nieve navideña'}
-                aria-label={showSnowfall ? 'Desactivar nieve navideña' : 'Activar nieve navideña'}
-              >
-                <Snowflake className={`w-5 h-5 ${showSnowfall ? 'animate-spin' : ''}`} />
-              </button>
-
             </div>
           </div>
 
@@ -2278,48 +2384,112 @@ export default function App() {
           </div>
         </div>
 
-        {/* Navegación de escritorio: 4 destinos principales */}
+        {/* Navegación de escritorio en barra propia: nunca pisa ni comprime el nombre de la peña */}
         <nav className="hidden lg:block border-t border-slate-800/70 bg-slate-950/70">
-          <div className="max-w-7xl mx-auto px-6 flex items-center gap-4 text-sm font-medium text-slate-400">
-            {SCREENS.map((screen) => (
+          <div className="max-w-7xl mx-auto px-6 flex items-center gap-6 text-sm font-medium text-slate-400">
+            {TABS.map((tab) => (
               <button
-                key={screen.id}
-                onClick={() => { setActiveScreen(screen.id); setActiveTab(screen.tabs[0]); }}
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
                 className={`transition-colors whitespace-nowrap shrink-0 py-2.5 flex items-center gap-1.5 border-b-2 ${
-                  activeScreen === screen.id
+                  activeTab === tab.id
                     ? 'text-amber-400 font-semibold border-amber-400'
                     : 'border-transparent hover:text-white'
                 }`}
               >
-                {screen.icon}
-                {screen.label}
+                {tab.id === 'ai' && <Sparkles className="w-3.5 h-3.5 text-amber-400" />}
+                {tab.label}
+                {tab.id === 'sorteos' ? ` (${syndicate.draws.length})` : ''}
+                {tab.id === 'cuotas' && syndicate.members.length > paidThisMonth.size ? ` (${syndicate.members.length - paidThisMonth.size})` : ''}
               </button>
             ))}
           </div>
         </nav>
-        {/* Navegación móvil/tablet: 4 destinos en una fila */}
+        {/* Pestañas móviles y tablet integradas dentro de la cabecera fija (sin scroll lateral) */}
         <nav
           aria-label="Secciones principales"
-          className="border-t border-slate-800/70 bg-slate-950/80 px-2.5 py-1.5"
+          className="border-t border-slate-800/70 bg-slate-950/80 px-2.5 py-1.5 lg:hidden"
         >
-          <div className="grid grid-cols-4 gap-1.5 max-w-7xl mx-auto">
-            {SCREENS.map((screen) => {
-              const active = activeScreen === screen.id;
-              const pendingCount = screen.id === 'fees' ? Math.max(syndicate.members.length - paidThisMonth.size, 0) : 0;
+          {/* Móvil: 2 filas equilibradas (4 arriba + 3 abajo) para ver todas las pestañas a la vez */}
+          <div className="space-y-1 sm:hidden">
+            <div className="grid grid-cols-4 gap-1">
+              {TABS.slice(0, 4).map((tab) => {
+                const active = activeTab === tab.id;
+                const pendingCount = tab.id === 'cuotas' ? Math.max(syndicate.members.length - paidThisMonth.size, 0) : 0;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`px-1 py-1.5 rounded-lg border text-[11px] leading-tight text-center transition-colors flex items-center justify-center gap-1 min-w-0 ${
+                      active
+                        ? 'bg-amber-500/15 text-amber-300 border-amber-500/40 font-bold shadow-sm'
+                        : 'bg-slate-900/70 text-slate-300 border-slate-800/80 font-medium hover:text-white'
+                    }`}
+                  >
+                    <span className="truncate">{tab.short}</span>
+                    {tab.id === 'sorteos' && (
+                      <span className={`text-[10px] font-mono ${active ? 'text-amber-200' : 'text-slate-400'}`}>
+                        {syndicate.draws.length}
+                      </span>
+                    )}
+                    {pendingCount > 0 && (
+                      <span className="text-[10px] px-1 rounded bg-rose-500/20 text-rose-300 font-bold">
+                        {pendingCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="grid grid-cols-3 gap-1">
+              {TABS.slice(4).map((tab) => {
+                const active = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`px-1.5 py-1.5 rounded-lg border text-[11px] leading-tight text-center transition-colors flex items-center justify-center gap-1 min-w-0 ${
+                      active
+                        ? 'bg-amber-500/15 text-amber-300 border-amber-500/40 font-bold shadow-sm'
+                        : 'bg-slate-900/70 text-slate-300 border-slate-800/80 font-medium hover:text-white'
+                    }`}
+                  >
+                    {tab.id === 'ai' && <Sparkles className="w-3 h-3 text-amber-400 shrink-0" />}
+                    <span className="truncate">{tab.short}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Tablet (sm a md): las 7 pestañas en una sola fila sin scroll */}
+          <div className="hidden sm:grid grid-cols-7 gap-1.5 max-w-7xl mx-auto">
+            {TABS.map((tab) => {
+              const active = activeTab === tab.id;
+              const pendingCount = tab.id === 'cuotas' ? Math.max(syndicate.members.length - paidThisMonth.size, 0) : 0;
               return (
                 <button
-                  key={screen.id}
+                  key={tab.id}
                   type="button"
-                  onClick={() => { setActiveScreen(screen.id); setActiveTab(screen.tabs[0]); }}
+                  onClick={() => setActiveTab(tab.id)}
                   className={`px-2 py-1.5 rounded-lg border text-xs leading-tight text-center transition-colors flex items-center justify-center gap-1 min-w-0 ${
                     active
-                      ? 'bg-amber-500/15 text-amber-300 border-amber-500/40 font-bold shadow-sm'
+                      ? 'bg-amber-500/15 text-amber-300 border-amber-500/40 font-bold'
                       : 'bg-slate-900/70 text-slate-300 border-slate-800/80 font-medium hover:text-white'
                   }`}
                 >
-                  {screen.icon}
-                  <span className="truncate sm:hidden">{screen.short}</span>
-                  <span className="hidden sm:inline">{screen.label}</span>
+                  {tab.id === 'ai' && <Sparkles className="w-3.5 h-3.5 text-amber-400 shrink-0" />}
+                  <span className="truncate">{tab.short}</span>
+                  {tab.id === 'sorteos' && (
+                    <span className="text-[11px] font-mono opacity-80">({syndicate.draws.length})</span>
+                  )}
+                  {pendingCount > 0 && (
+                    <span className="text-[10px] px-1 rounded bg-rose-500/20 text-rose-300 font-bold">
+                      {pendingCount}
+                    </span>
+                  )}
                 </button>
               );
             })}
@@ -2327,18 +2497,51 @@ export default function App() {
         </nav>
       </header>
 
-      {newDrawAlert && activeScreen !== 'home' && (
-        <div className="bg-amber-950/70 border-b border-amber-500/40 px-6 py-2.5 flex flex-wrap items-center justify-center gap-3 text-xs text-amber-100">
-          <span className="flex min-w-0 items-center gap-2 font-medium break-words">
-            <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
-            📢 Nuevo boleto registrado: <strong>sorteo #{newDrawAlert.index}</strong> · {newDrawAlert.displayDate} · {money(newDrawAlert.betCost)}
-          </span>
-          <button onClick={() => { setActiveScreen('tickets'); setActiveTab('sorteos'); setDrawMonthFilter('all'); setOnlyPrizesFilter(false); }} className="px-2.5 py-1 text-[11px] font-bold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg">
-            Ver boleto
-          </button>
-          <button onClick={() => setNewDrawAlert(null)} className="px-2 py-1 text-[11px] text-amber-200 hover:text-white underline">
-            Cerrar aviso
-          </button>
+      {visibleNewDrawAlert && (
+        <div className="relative overflow-hidden border-b-2 border-amber-400/70 bg-gradient-to-r from-emerald-950/90 via-amber-950/85 to-emerald-950/90 px-3 sm:px-6 py-3 shadow-lg shadow-amber-500/15 animate-partyPop">
+          <div aria-hidden="true" className="pointer-events-none absolute -top-10 left-1/2 -translate-x-1/2 h-24 w-72 rounded-full bg-amber-400/20 blur-2xl" />
+          <div className="relative max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-300 via-amber-400 to-emerald-400 text-slate-950 flex items-center justify-center shadow-lg shadow-amber-500/30 ring-2 ring-amber-300/50 shrink-0">
+                <PartyPopper className="w-5 h-5 animate-bounce" />
+              </div>
+              <div className="min-w-0 space-y-0.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/50 text-amber-200 text-[10px] font-black uppercase tracking-wider">
+                    <Sparkles className="w-3 h-3 text-amber-300" />
+                    ¡Boleto en juego!
+                  </span>
+                  <span className="text-[11px] font-bold text-emerald-300">¡Mucha suerte, peña! 🍀</span>
+                </div>
+                <p className="text-xs sm:text-sm font-bold text-white leading-snug break-words">
+                  Sorteo #{visibleNewDrawAlert.index} · {visibleNewDrawAlert.dayOfWeek} {visibleNewDrawAlert.displayDate} ·{' '}
+                  <span className="text-amber-300">{money(visibleNewDrawAlert.betCost)}</span>
+                  {drawBetLines(visibleNewDrawAlert).length > 0 && (
+                    <span className="text-slate-300 font-medium"> ({drawBetLines(visibleNewDrawAlert).length} apuestas)</span>
+                  )}
+                </p>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 ml-auto">
+              <button
+                type="button"
+                onClick={() => handleViewDrawDetails(visibleNewDrawAlert)}
+                className="px-3.5 py-2 text-xs font-extrabold text-slate-950 bg-gradient-to-r from-amber-300 via-amber-400 to-emerald-300 hover:from-amber-200 hover:to-emerald-200 rounded-xl shadow-md shadow-amber-500/25 flex items-center gap-1.5 transition-all active:scale-[0.97]"
+              >
+                <Eye className="w-3.5 h-3.5 shrink-0" />
+                <span>Ver boleto</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setNewDrawAlert(null)}
+                className="p-2 rounded-xl text-amber-200/80 hover:text-white hover:bg-slate-900/60 transition-colors"
+                aria-label="Cerrar aviso"
+                title="Cerrar aviso"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -2360,142 +2563,790 @@ export default function App() {
           </div>
         )}
 
-        {/* ================= INICIO (HOME) ================= */}
-        {activeScreen === 'home' && (
-          <HomeScreen
-            syndicate={syndicate}
-            totals={totals}
-            upcomingDraws={upcomingDraws}
-            activeMonth={activeMonth}
-            paidThisMonth={paidThisMonth}
-            monthNameFromKey={monthNameFromKey}
-            isAdmin={isAdmin}
-            canAddBets={canAddBets}
-            onAddDraw={openNewDrawModal}
-            onViewTicket={setViewingTicketDraw}
-            onNavigate={(screen) => {
-              if (screen === 'tickets') { setActiveScreen('tickets'); setActiveTab('sorteos'); }
-              else if (screen === 'fees') { setActiveScreen('fees'); setActiveTab('cuotas'); }
-              else if (screen === 'more') { setActiveScreen('more'); }
-            }}
-            onShare={handleShareCurrentTab}
-            isRefreshingResults={isRefreshingResults}
-            onRefreshResults={handleRefreshResults}
-          />
-        )}
+        {/* ================= RESUMEN ================= */}
+        {activeTab === 'resumen' && (
+          <div className="space-y-5 sm:space-y-8 min-w-0">
+            {inPlayDraws.length > 0 && (
+              <section className="bg-gradient-to-br from-amber-950/40 via-slate-950/90 to-slate-950 border border-amber-500/45 rounded-2xl p-3.5 sm:p-5 space-y-3.5 shadow-xl min-w-0 overflow-hidden">
+                <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-amber-500/20 pb-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h2 className="text-base sm:text-lg font-extrabold text-white flex items-center gap-2">
+                        <Calendar className="w-4 h-4 sm:w-5 sm:h-5 text-amber-400 shrink-0" />
+                        <span>
+                          {inPlayDraws.length === 1
+                            ? 'Boleto pendiente en juego'
+                            : `Boletos pendientes en juego (${inPlayDraws.length})`}
+                        </span>
+                      </h2>
+                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-md border bg-amber-500/15 text-amber-300 border-amber-500/30">
+                        En juego · Lunes, Jueves y Sábado
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-300 mt-1">
+                      Boleto ya registrado para el próximo sorteo de La Primitiva (lunes, jueves o sábado). El resultado se comprobará automáticamente a partir de las 22:00.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => { setActiveTab('sorteos'); setDrawMonthFilter('all'); setOnlyPrizesFilter(false); }}
+                      className="px-3 py-1.5 text-xs font-semibold text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 rounded-lg transition-colors shrink-0"
+                    >
+                      Ver todos los sorteos
+                    </button>
+                  </div>
+                </div>
+                <div className="space-y-3">
+                  {inPlayDraws.map((draw) => renderDrawCard(draw, false))}
+                </div>
+              </section>
+            )}
 
-        {/* ================= CUOTAS (fees) - uses FeesScreen component ================= */}
-        {(activeScreen === 'fees' && (activeTab === 'cuotas' || activeTab === 'socios')) && (
-          <FeesScreen
-            syndicate={syndicate}
-            activeMonth={activeMonth}
-            selectedMonth={selectedMonth}
-            isAdmin={isAdmin}
-            paidThisMonth={paidThisMonth}
-            latestMonth={latestMonth}
-            initialHistoricalPayments={initialHistoricalPayments}
-            onMonthChange={setSelectedMonth}
-            onTabChange={setActiveTab}
-            onAddMonth={handleAddMonth}
-            onTogglePayment={handleToggleMonthlyPayment}
-            onUpdateFee={handleUpdateFee}
-            onAddExtra={handleAddExtra}
-            onDeleteExtra={handleDeleteExtra}
-            onAddMember={handleAddMember}
-            onDeleteMember={handleDeleteMember}
-            onShare={handleShareCurrentTab}
-            memberCount={memberCount}
-            activeTab={activeTab}
-          />
-        )}
-
-        {/* ================= BOLETOS (tickets) ================= */}
-        {(activeScreen === 'tickets' && activeTab === 'sorteos') && (
-          <TicketsScreen
-            syndicate={syndicate}
-            draws={syndicate.draws}
-            drawMonthFilter={drawMonthFilter}
-            onlyPrizesFilter={onlyPrizesFilter}
-            isAdmin={isAdmin}
-            canAddBets={canAddBets}
-            canDeleteDraw={canDeleteDraw}
-            onAddDraw={openNewDrawModal}
-            onViewTicket={setViewingTicketDraw}
-            onUploadTicket={handleUploadTicketPhoto}
-            onExtractFromTicket={handleReExtractDrawTicket}
-            onEditCombination={handleOpenWinningModal}
-            onDeleteDraw={handleDeleteDraw}
-            onFilterChange={({ month, onlyPrizes }) => {
-              if (month !== undefined) setDrawMonthFilter(month);
-              if (onlyPrizes !== undefined) setOnlyPrizesFilter(onlyPrizes);
-            }}
-            onShare={handleShareCurrentTab}
-            extractingDrawId={extractingDrawId}
-            viewingTicketDraw={viewingTicketDraw}
-            setViewingTicketDraw={setViewingTicketDraw}
-            isRefreshingResults={isRefreshingResults}
-            onRefreshResults={handleRefreshResults}
-          />
-        )}
-
-        {/* Socios now handled by FeesScreen when activeTab === 'socios' */}
-
-        {/* Sub-navegación dentro de Más */}
-        {activeScreen === 'more' && (
-          <nav className="border-t border-slate-800/50 bg-slate-950/50 px-2 py-2 mb-6">
-            <div className="grid grid-cols-3 gap-2 max-w-7xl mx-auto">
-              {SCREENS.find(s => s.id === 'more')?.tabs.map((tab) => {
-                const active = activeTab === tab;
-                const label = TABS.find(t => t.id === tab)?.short ?? tab;
-                return (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => setActiveTab(tab)}
-                    className={`px-3 py-2 rounded-lg border text-sm leading-tight text-center transition-colors ${
-                      active
-                        ? 'bg-amber-500/15 text-amber-300 border-amber-500/40 font-bold'
-                        : 'bg-slate-900/70 text-slate-300 border-slate-800/80 font-medium hover:text-white'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
+            <div className="relative rounded-2xl bg-gradient-to-r from-emerald-950/70 via-slate-900 to-amber-950/50 border border-emerald-500/20 p-4 overflow-hidden shadow-2xl sm:p-8">
+              <div className="absolute right-0 top-0 w-96 h-96 bg-emerald-500/5 rounded-full blur-3xl pointer-events-none" />
+              <div className="relative z-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-4 sm:gap-6 min-w-0">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 text-xs font-medium text-emerald-400 mb-2">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" /> Control Oficial Centralizado de la Peña
+                  </div>
+                  <h1 className="text-2xl sm:text-3xl md:text-4xl font-extrabold tracking-tight text-white mb-2 break-words">{syndicate.name}</h1>
+                  <p className="text-slate-300 max-w-2xl text-sm leading-relaxed break-words">
+                    Cuota mensual de <strong className="text-amber-300">{money(syndicate.monthlyFee)}</strong> por socio. En <strong>{monthNameFromKey(activeMonth)}</strong> hay {paidThisMonth.size} de {syndicate.members.length} pagados. Hemos jugado {syndicate.draws.length} sorteos y disponemos de <strong className="text-emerald-300">{money(totals.totalCaja)} en CAJA</strong> para seguir jugando o repartir.
+                  </p>
+                </div>
+              </div>
             </div>
-          </nav>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2.5 sm:gap-4">
+              <StatCard label="Caja disponible" value={money(totals.totalCaja)} hint={`${totals.futureDrawsPossible} sorteos futuros`} icon={<Wallet className="w-3.5 h-3.5" />} highlighted />
+              <StatCard label="Cuota mensual" value={money(syndicate.monthlyFee)} hint="Por socio y mes" icon={<Settings2 className="w-3.5 h-3.5" />} tone="amber" />
+              <StatCard label={`Pagados en ${monthNameFromKey(activeMonth)}`} value={`${paidThisMonth.size} / ${syndicate.members.length}`} hint="Cuotas marcadas en verde" icon={<CheckCircle2 className="w-3.5 h-3.5" />} tone="emerald" />
+              <StatCard label="Pendientes" value={String(Math.max(syndicate.members.length - paidThisMonth.size, 0))} hint="Cuotas marcadas en rojo" icon={<Clock className="w-3.5 h-3.5" />} tone="rose" />
+              <StatCard label="Extras y premios" value={money(totals.totalExtras + totals.totalPremios)} hint={`Extras ${money(totals.totalExtras)} · premios ${money(totals.totalPremios)}`} icon={<Trophy className="w-3.5 h-3.5" />} tone="amber" />
+              <StatCard label="Total aportado" value={money(totals.totalPagado)} hint={`Histórico ${money(totals.totalHistórico)} + cuotas ${money(totals.totalCuotas)} + extras ${money(totals.totalExtras)}`} icon={<ArrowDownRight className="w-3.5 h-3.5" />} tone="slate" />
+            </div>
+
+            {/* QUICK NAVIGATION / ACCESS CARDS TO OTHER TABS */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-2">
+              <button 
+                onClick={() => setActiveTab('sorteos')}
+                className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm"
+              >
+                <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 group-hover:scale-110 transition-transform">
+                  <Calendar className="w-4 h-4" />
+                </div>
+                <div className="text-base font-bold text-white">Sorteos y Boletos ({syndicate.draws.length})</div>
+                <div className="text-xs text-slate-400">Ver todas las apuestas jugadas, fotos de boletos y combinaciones oficiales.</div>
+              </button>
+
+              <button 
+                onClick={() => setActiveTab('cuotas')}
+                className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm"
+              >
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 group-hover:scale-110 transition-transform">
+                  <Users className="w-4 h-4" />
+                </div>
+                <div className="text-base font-bold text-white">Cuotas y Socios ({syndicate.members.length})</div>
+                <div className="text-xs text-slate-400">Control mensual de pagos por socio, registro de cuotas y aportaciones extras.</div>
+              </button>
+
+              <button 
+                onClick={() => setActiveTab('meses')}
+                className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm"
+              >
+                <div className="w-9 h-9 rounded-xl bg-blue-500/10 border border-blue-500/20 flex items-center justify-center text-blue-400 group-hover:scale-110 transition-transform">
+                  <Clock className="w-4 h-4" />
+                </div>
+                <div className="text-base font-bold text-white">Arrastre de Meses</div>
+                <div className="text-xs text-slate-400">Evolución mes a mes del saldo acumulado, gastos e ingresos de la peña.</div>
+              </button>
+
+              <button 
+                onClick={() => setActiveTab('reparto')}
+                className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm"
+              >
+                <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 group-hover:scale-110 transition-transform">
+                  <DollarSign className="w-4 h-4" />
+                </div>
+                <div className="text-base font-bold text-white">Reparto y Ganancias</div>
+                <div className="text-xs text-slate-400">Simulación y ejecución de reparto de premios o caja entre los socios.</div>
+              </button>
+
+              <button 
+                onClick={() => setActiveTab('ai')}
+                className="bg-slate-950/60 hover:bg-slate-900 border border-slate-800 hover:border-slate-700 rounded-2xl p-5 text-left transition-all space-y-2 group shadow-sm"
+              >
+                <div className="w-9 h-9 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 group-hover:scale-110 transition-transform">
+                  <Sparkles className="w-4 h-4" />
+                </div>
+                <div className="text-base font-bold text-white">Asistente IA y Estadísticas</div>
+                <div className="text-xs text-slate-400">Generador de comunicados para WhatsApp, consultas inteligentes y estadísticas.</div>
+              </button>
+            </div>
+          </div>
         )}
 
-        {/* ================= MÁS (more) - mesas, reparto, AI ================= */}
-        {activeScreen === 'more' && (
-          <MoreScreen
-            syndicate={syndicate}
-            totals={totals}
-            memberCount={memberCount}
-            isAdmin={isAdmin}
-            activeMonth={activeMonth}
-            paidThisMonth={paidThisMonth}
-            onShare={handleShareCurrentTab}
-            onExportData={handleExportData}
-            onImportData={handleImportData}
-            onExecuteDistribution={handleExecuteDistribution}
-            onAddFixedQuery={handleAddFixedQuery}
-            onDeleteFixedQuery={handleDeleteFixedQuery}
-            onResetToRealData={handleResetToRealData}
-            onToggleSociosAddBets={handleToggleSociosAddBets}
-            onChangeAdminPin={handleChangeAdminPin}
-            permissions={permissions}
-            onOpenBetCalculator={openBetCalculator}
-            onShowReintegrosStudy={openReintegrosStudy}
-            onOpenStatsRange={() => setShowStatsRangeModal(true)}
-            onRunFixedQuery={handleRunFixedQuery}
-            isLoadingStats={isLoadingStats}
-            statsFromDate={statsFromDate}
-            statsToDate={statsToDate}
-            analyzedDrawsCount={officialStats?.totalDraws ?? 0}
-            aiResponse={aiResponse}
-            activeTab={activeTab}
-          />
+        {/* ================= CUOTAS Y EXTRAS ================= */}
+        {activeTab === 'cuotas' && (
+          <div className="space-y-6 min-w-0">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+              <div className="min-w-0">
+                <h1 className="text-xl sm:text-2xl font-extrabold text-white break-words">Cuotas Mensuales y Aportaciones Extras</h1>
+                <p className="text-sm text-slate-400 break-words">
+                  Tablero de {monthNameFromKey(activeMonth)}: verde = cuota pagada, rojo = pendiente. Cuota actual: <strong className="text-amber-300">{money(syndicate.monthlyFee)}</strong> por socio.
+                </p>
+              </div>
+              {isAdmin && (
+                <button
+                  onClick={() => { setFeeInput(syndicate.monthlyFee); setShowFeeModal(true); }}
+                  className="px-4 py-2 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-md flex items-center gap-1.5 shrink-0"
+                >
+                  <Settings2 className="w-4 h-4" /> Modificar cuota
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+              <StatCard label="Pagados" value={`${paidThisMonth.size} / ${syndicate.members.length}`} hint={monthNameFromKey(activeMonth)} icon={<CheckCircle2 className="w-3.5 h-3.5" />} tone="emerald" />
+              <StatCard label="Pendientes" value={String(Math.max(syndicate.members.length - paidThisMonth.size, 0))} icon={<Clock className="w-3.5 h-3.5" />} tone="rose" hint="Marcados en rojo" />
+              <StatCard label="Cuotas nuevas del mes" value={money(freshMoneyThisMonth)} hint="Dinero añadido a la caja" icon={<ArrowDownRight className="w-3.5 h-3.5" />} tone="blue" />
+              <StatCard label="Aportaciones extras" value={money(totals.totalExtras)} hint={`${syndicate.extraContributions.length} registros`} icon={<Wallet className="w-3.5 h-3.5" />} tone="amber" />
+            </div>
+
+            <div className="bg-amber-500/10 border border-amber-400/35 rounded-2xl p-3.5 sm:p-5 shadow-md flex flex-wrap items-center justify-between gap-3 sm:gap-4 min-w-0 overflow-hidden">
+              <div className="flex flex-wrap items-center gap-2.5 sm:gap-3.5 min-w-0 w-full sm:w-auto">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-amber-400/15 border border-amber-400/30 flex items-center justify-center shrink-0">
+                  <Calendar className="w-5 h-5 text-amber-300" />
+                </div>
+                <span className="text-sm sm:text-lg font-bold text-amber-100 tracking-tight">Mes del tablero:</span>
+                <div className="relative inline-flex items-center max-w-full min-w-0">
+                  <select
+                    aria-label="Mes del tablero"
+                    value={activeMonth}
+                    onChange={(e) => setSelectedMonth(e.target.value)}
+                    className="appearance-none cursor-pointer max-w-full bg-amber-300/20 hover:bg-amber-300/30 text-amber-100 border border-amber-300/60 rounded-xl pl-3.5 pr-10 py-2 sm:py-2.5 text-sm sm:text-base font-bold shadow-sm transition-colors focus:outline-none focus:ring-2 focus:ring-amber-300/50"
+                  >
+                    {syndicate.months.map((key) => (
+                      <option key={key} value={key} className="bg-slate-900 text-white font-semibold">
+                        {monthNameFromKey(key)}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-3 w-5 h-5 text-amber-200 stroke-[2.25]" />
+                </div>
+              </div>
+              {isAdmin && (
+                <form onSubmit={handleAddMonth} className="flex flex-wrap items-center gap-2 w-full sm:w-auto min-w-0">
+                  <input
+                    type="month"
+                    value={newMonthInput}
+                    onChange={(e) => setNewMonthInput(e.target.value)}
+                    className="min-w-0 flex-1 sm:flex-none max-w-full bg-slate-900 border border-emerald-400/40 text-xs sm:text-sm font-semibold text-white rounded-xl px-3 py-2 focus:outline-none focus:border-emerald-300"
+                  />
+                  <button type="submit" className="px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-bold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-xl shadow-md flex items-center gap-1.5 shrink-0">
+                    <Plus className="w-4 h-4" /> Añadir mes
+                  </button>
+                </form>
+              )}
+            </div>
+
+            <div className="bg-slate-950/60 border border-slate-800 rounded-2xl overflow-hidden min-w-0">
+              <div className="px-3.5 py-3.5 sm:px-6 sm:py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="min-w-0">
+                  <h2 className="text-base font-bold text-white flex items-center gap-2"><Users className="w-4 h-4 text-emerald-400 shrink-0" /> <span className="break-words">Control de cuotas · {monthNameFromKey(activeMonth)}</span></h2>
+                  <p className="text-[11px] text-slate-400">Pulsa «Marcar pagado» o «Marcar pendiente» para actualizar el color de cada socio.</p>
+                </div>
+                <div className="flex items-center gap-3 text-[11px] shrink-0">
+                  <span className="flex items-center gap-1.5 text-emerald-300"><span className="w-2.5 h-2.5 rounded-full bg-emerald-500" /> Pagado</span>
+                  <span className="flex items-center gap-1.5 text-rose-300"><span className="w-2.5 h-2.5 rounded-full bg-rose-500" /> Pendiente</span>
+                </div>
+              </div>
+              <div className="divide-y divide-slate-800/70">
+                {syndicate.members.map((member) => {
+                  const paid = isPaidInMonth(member.id);
+                  return (
+                    <div
+                      key={member.id}
+                      className={`flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 px-3 py-3 transition-colors sm:gap-3 sm:px-6 ${paid ? 'bg-emerald-950/20' : 'bg-rose-950/10'}`}
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+                        <div className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center font-bold text-white text-xs border shrink-0 ${paid ? 'bg-emerald-600/30 border-emerald-500/40' : 'bg-rose-600/20 border-rose-500/40'}`}>
+                          {member.name.slice(0, 2)}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-white leading-tight break-words">{member.name}</div>
+                          <div className="text-[11px] text-slate-400">Cuota: {money(paymentsThisMonth.find((p) => p.memberId === member.id)?.amount ?? syndicate.monthlyFee)}</div>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap sm:flex-nowrap items-center justify-end gap-1.5 sm:gap-3 ml-auto max-w-full">
+                        <span className="shrink-0">{renderPaymentPill(member, activeMonth, true)}</span>
+                        {isAdmin && (
+                          <button
+                            onClick={() => void handleToggleMonthlyPayment(member.id)}
+                            className={`whitespace-nowrap px-2.5 sm:px-3 py-1.5 text-[11px] font-semibold rounded-lg border transition-colors ${paid ? 'bg-rose-500/10 text-rose-300 border-rose-500/30 hover:bg-rose-500/20' : 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/20'}`}
+                          >
+                            {paid ? 'Marcar pendiente' : 'Marcar pagado'}
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+                {syndicate.members.length === 0 && (
+                  <p className="px-4 sm:px-6 py-6 text-xs text-slate-500 italic">No hay socios. Añádelos desde la pestaña «Socios».</p>
+                )}
+              </div>
+            </div>
+
+            <div className="bg-slate-950/60 border border-slate-800 rounded-2xl p-4 space-y-4 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-bold text-white flex items-center gap-2"><Wallet className="w-4 h-4 text-amber-400" /> Aportaciones Extras</h2>
+                  <p className="text-xs text-slate-400">Aportaciones fuera de la cuota mensual. Total: <strong className="text-amber-300">{money(totals.totalExtras)}</strong>.</p>
+                </div>
+                {isAdmin && (
+                  <button
+                    onClick={() => setShowExtraModal(true)}
+                    className="px-3.5 py-2 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg flex items-center gap-1.5"
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Añadir extra
+                  </button>
+                )}
+              </div>
+              <div className="space-y-2">
+                {syndicate.extraContributions.map((extra) => (
+                  <div key={extra.id} className="bg-slate-900/60 border border-slate-800 rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-8 h-8 rounded-lg bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400 shrink-0"><ArrowDownRight className="w-4 h-4" /></div>
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-white leading-tight break-words">{extra.memberOrConcept}</div>
+                        <div className="text-[11px] text-slate-400">{extra.date}{extra.notes ? ` · ${extra.notes}` : ''}</div>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-3 ml-auto">
+                      <span className="text-sm font-extrabold text-emerald-400 tabular-nums">+{money(extra.amount)}</span>
+                      {isAdmin && (
+                        <button onClick={() => void handleDeleteExtra(extra)} title="Eliminar extra" className="p-1.5 text-slate-400 hover:text-rose-400 hover:bg-rose-950/30 rounded-lg">
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+                {syndicate.extraContributions.length === 0 && <p className="text-xs text-slate-500 italic">No hay aportaciones extras registradas.</p>}
+              </div>
+            </div>
+
+            <p className="text-[11px] text-slate-500 leading-relaxed">
+              Los cuadros marcados como «histórico» ya estaban incluidos en el importe total de los socios, por eso no suman dinero dos veces a la caja. Noviembre de 2026 se creó con los 10 socios pagados; los meses que añadas empiezan con todos pendientes.
+            </p>
+          </div>
+        )}
+
+        {/* ================= SORTEOS ================= */}
+        {activeTab === 'sorteos' && (
+          <div className="space-y-6 min-w-0">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+              <div className="min-w-0">
+                <h1 className="text-xl sm:text-2xl font-extrabold text-white break-words">Sorteos Jugados, Combinaciones y Boletos</h1>
+                <p className="text-sm text-slate-400 break-words">Todas nuestras apuestas jugadas por fecha: cada línea del boleto es una apuesta de 1 € (boletos de 4 o 5 apuestas). Lo que coincide con la oficial aparece en verde. Los sorteos de lunes, jueves y sábado se comprueban automáticamente desde las 22:00.</p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {(isAdmin || inPlayDraws.length > 0 || duePendingDraws.length > 0) && (
+                  <button
+                    onClick={() => void handleRefreshResults()}
+                    disabled={isRefreshingResults}
+                    className="px-3 py-2 text-xs font-semibold text-sky-300 bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 rounded-xl flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingResults ? 'animate-spin' : ''}`} />
+                    {isRefreshingResults ? 'Comprobando...' : 'Comprobar resultados'}
+                  </button>
+                )}
+                {canAddBets && (
+                  <button onClick={() => openNewDrawModal()} className="px-4 py-2 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-md flex items-center gap-1.5">
+                    <Plus className="w-4 h-4" /> {isAdmin ? 'Registrar Nuevo Boleto' : 'Añadir Mi Boleto'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {duePendingDraws.length > 0 && (
+              <div className="bg-sky-950/35 border border-sky-500/35 rounded-xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs text-sky-200 leading-relaxed">
+                  Hay <strong className="text-white">{duePendingDraws.length}</strong> sorteo{duePendingDraws.length === 1 ? '' : 's'} ya celebrado{duePendingDraws.length === 1 ? '' : 's'} pendiente{duePendingDraws.length === 1 ? '' : 's'} de combinación oficial.
+                </p>
+                <button
+                  type="button"
+                  disabled={isRefreshingResults}
+                  onClick={() => void handleRefreshResults()}
+                  className="px-3 py-1.5 text-xs font-semibold text-sky-200 bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-60 border border-sky-500/35 rounded-lg transition-colors flex items-center gap-1.5 shrink-0"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingResults ? 'animate-spin' : ''}`} />
+                  <span>{isRefreshingResults ? 'Comprobando...' : 'Comprobar ahora'}</span>
+                </button>
+              </div>
+            )}
+
+            <div className="min-w-0 overflow-hidden bg-slate-950/60 border border-slate-800 rounded-xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+              <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 min-w-0 w-full sm:w-auto">
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-300"><Filter className="w-3.5 h-3.5 text-amber-400 shrink-0" /><span>Filtrar por mes:</span></div>
+                <div className="relative inline-flex items-center max-w-full min-w-0">
+                  <select
+                    aria-label="Filtrar por mes"
+                    value={drawMonthFilter}
+                    onChange={(e) => setDrawMonthFilter(e.target.value)}
+                    className="appearance-none cursor-pointer max-w-full bg-amber-300/15 hover:bg-amber-300/25 text-amber-100 border border-amber-300/50 rounded-xl pl-3.5 pr-10 py-2 text-xs sm:text-sm font-bold shadow-sm transition-colors focus:outline-none focus:ring-2 focus:ring-amber-300/50"
+                  >
+                    <option value="all" className="bg-slate-900 text-white font-semibold">Todos los meses ({availableMonths.length})</option>
+                    {availableMonths.map((key) => (
+                      <option key={key} value={key} className="bg-slate-900 text-white font-semibold">
+                        {monthNameFromKey(key)}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown className="pointer-events-none absolute right-3 w-4 h-4 text-amber-200 stroke-[2.25]" />
+                </div>
+                <button
+                  onClick={() => setOnlyPrizesFilter((value) => !value)}
+                  className={`px-3 py-1.5 text-xs rounded-lg border transition-colors ${onlyPrizesFilter ? 'bg-amber-400 text-slate-950 font-bold border-amber-400' : 'bg-slate-900 text-slate-300 border-slate-700 hover:bg-slate-800'}`}
+                >
+                  {onlyPrizesFilter ? '★ Mostrando sólo con premio' : 'Mostrar sólo sorteos premiados'}
+                </button>
+              </div>
+              <div className="text-xs text-slate-400 font-medium">Mostrando {filteredDraws.length} de {syndicate.draws.length} sorteos</div>
+            </div>
+
+            <div className="space-y-3">
+              {filteredDraws.map((draw) => renderDrawCard(draw))}
+              {filteredDraws.length === 0 && <p className="text-sm text-slate-500 italic">No hay sorteos que coincidan con los filtros.</p>}
+            </div>
+          </div>
+        )}
+
+        {/* ================= SOCIOS ================= */}
+        {activeTab === 'socios' && (
+          <div className="space-y-6 min-w-0">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+              <div className="min-w-0">
+                <h1 className="text-xl sm:text-2xl font-extrabold text-white break-words">Alta, Baja y Detalle de Socios</h1>
+                <p className="text-sm text-slate-400 break-words">
+                  {syndicate.members.length} socios · cuota de {money(syndicate.monthlyFee)} · {paidThisMonth.size} pagados en {monthNameFromKey(activeMonth)}. Para cambiar el estado de la cuota, usa la pestaña «Cuotas».
+                </p>
+              </div>
+              {isAdmin && (
+                <button onClick={() => setShowMemberModal(true)} className="px-4 py-2 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-xl shadow-md flex items-center gap-1.5 shrink-0">
+                  <UserPlus className="w-4 h-4" /> Añadir socio
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 sm:gap-4 min-w-0">
+              {syndicate.members.map((member) => (
+                <div key={member.id} className="min-w-0 w-full overflow-hidden bg-slate-950/60 border border-slate-800 rounded-2xl p-3.5 sm:p-5 space-y-3.5 sm:space-y-4 hover:border-slate-700 transition-colors">
+                  <div className="flex flex-wrap items-start justify-between gap-2 min-w-0">
+                    <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                      <div className="w-10 h-10 sm:w-11 sm:h-11 shrink-0 rounded-xl bg-gradient-to-br from-emerald-600/30 to-slate-800 border border-emerald-500/30 flex items-center justify-center font-bold text-white text-sm">{member.name.slice(0, 2)}</div>
+                      <div className="min-w-0">
+                        <div className="text-sm sm:text-base font-bold text-white break-words leading-tight">{member.name}</div>
+                        <div className="text-xs text-slate-400 break-words">
+                          {member.joinedDate > firstJoinedDate ? `Incorporación: ${formatDateShort(member.joinedDate)}` : 'Socio fundador'}
+                        </div>
+                      </div>
+                    </div>
+                    <div className="shrink-0">{renderPaymentPill(member)}</div>
+                  </div>
+                  <div className="bg-slate-900/60 rounded-xl p-3 flex items-center justify-between gap-2 text-xs">
+                    <span className="text-slate-400">Total aportado:</span>
+                    <span className="text-base font-bold text-emerald-400 tabular-nums">{money(member.totalPaid)}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-800/80">
+                    <button onClick={() => { setSelectedMemberForHistory(member); setShowHistoryModal(true); }} className="px-2.5 py-1.5 text-xs font-medium text-slate-300 bg-slate-900 hover:bg-slate-800 hover:text-white rounded-lg border border-slate-800 flex items-center gap-1.5">
+                      <History className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> Ver Pagos ({getMemberPayments(member).length})
+                    </button>
+                    {isAdmin && (
+                      <button onClick={() => void handleDeleteMember(member)} className="px-2.5 py-1.5 text-xs font-medium text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 rounded-lg border border-rose-500/30 flex items-center gap-1.5">
+                        <Trash2 className="w-3.5 h-3.5 shrink-0" /> Dar de baja
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ================= ARRASTRE DE MESES ================= */}
+        {activeTab === 'meses' && (
+          <div className="space-y-6 min-w-0">
+            <div className="min-w-0">
+              <h1 className="text-xl sm:text-2xl font-extrabold text-white break-words">Evolución y Arrastre de Meses</h1>
+              <p className="text-sm text-slate-400 break-words">Detalle mensual de aportaciones (cuotas y extras), apuestas, premios, repartos y saldo de caja arrastrado de forma transparente.</p>
+            </div>
+            <div className="space-y-4 min-w-0">
+              <div className="hidden overflow-hidden rounded-2xl border border-slate-800 bg-slate-950/60 md:block">
+                <div className="w-full overflow-x-auto">
+                  <table className="w-full table-auto text-left text-xs lg:text-sm">
+                    <thead className="bg-slate-900/90 text-slate-400 text-xs uppercase tracking-wider border-b border-slate-800">
+                      <tr>
+                        <th className="px-2.5 lg:px-4 py-3.5 font-semibold">Mes</th>
+                        <th className="px-2.5 lg:px-4 py-3.5 text-center font-semibold">Sorteos</th>
+                        <th className="px-2.5 lg:px-4 py-3.5 text-right font-semibold">Aportaciones</th>
+                        <th className="px-2.5 lg:px-4 py-3.5 text-right font-semibold">Gasto</th>
+                        <th className="px-2.5 lg:px-4 py-3.5 text-right font-semibold">Premios</th>
+                        <th className="px-2.5 lg:px-4 py-3.5 text-right font-semibold">Resultado neto</th>
+                        <th className="px-2.5 lg:px-4 py-3.5 text-right font-semibold">Caja arrastrada</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/60">
+                      {monthlyData.map((month) => (
+                        <tr key={month.monthKey} className="hover:bg-slate-900/40">
+                          <td className="px-2.5 lg:px-4 py-3 font-semibold text-white">{month.monthName}</td>
+                          <td className="px-2.5 lg:px-4 py-3 text-center text-slate-300">{month.drawsCount}</td>
+                          <td className="px-2.5 lg:px-4 py-3 text-right tabular-nums text-emerald-400 font-medium">{month.contributions > 0 ? `+${money(month.contributions)}` : '—'}</td>
+                          <td className="px-2.5 lg:px-4 py-3 text-right text-slate-300 tabular-nums">{money(month.cost)}</td>
+                          <td className="px-2.5 lg:px-4 py-3 text-right tabular-nums text-amber-400 font-bold">+{money(month.prizes)}</td>
+                          <td className={`px-2.5 lg:px-4 py-3 text-right tabular-nums ${month.netResult >= 0 ? 'text-emerald-400 font-bold' : 'text-rose-400'}`}>{month.netResult >= 0 ? '+' : ''}{money(month.netResult)}</td>
+                          <td className="px-2.5 lg:px-4 py-3 text-right font-extrabold text-emerald-400 tabular-nums">{money(month.carriedBalance)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                    <tfoot className="bg-slate-900 font-bold text-xs uppercase border-t-2 border-slate-800 text-white">
+                      <tr>
+                        <td className="px-2.5 lg:px-4 py-3.5">Total acumulado</td>
+                        <td className="px-2.5 lg:px-4 py-3.5 text-center">{syndicate.draws.length}</td>
+                        <td className="px-2.5 lg:px-4 py-3.5 text-right text-emerald-400 tabular-nums">{money(totals.totalPagado)}</td>
+                        <td className="px-2.5 lg:px-4 py-3.5 text-right tabular-nums">{money(totals.totalJugado)}</td>
+                        <td className="px-2.5 lg:px-4 py-3.5 text-right text-amber-400 tabular-nums">{money(totals.totalPremios)}</td>
+                        <td className="px-2.5 lg:px-4 py-3.5 text-right tabular-nums">{money(totals.totalCaja)}</td>
+                        <td className="px-2.5 lg:px-4 py-3.5 text-right text-emerald-400 tabular-nums">{money(totals.totalCaja)}</td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </div>
+
+              <div className="space-y-3 md:hidden">
+                {monthlyData.map((month) => {
+                  const cells = [
+                    { label: 'Sorteos', value: String(month.drawsCount), tone: 'text-slate-300' },
+                    { label: 'Aportaciones', value: month.contributions > 0 ? `+${money(month.contributions)}` : '—', tone: 'text-emerald-400' },
+                    { label: 'Gasto', value: money(month.cost), tone: 'text-slate-300' },
+                    { label: 'Premios', value: `+${money(month.prizes)}`, tone: 'text-amber-400' },
+                    { label: 'Resultado neto', value: `${month.netResult >= 0 ? '+' : ''}${money(month.netResult)}`, tone: month.netResult >= 0 ? 'text-emerald-400 font-bold' : 'text-rose-400' },
+                    { label: 'Caja arrastrada', value: money(month.carriedBalance), tone: 'text-emerald-400 font-bold' },
+                  ];
+                  return (
+                    <div key={month.monthKey} className="space-y-3 rounded-2xl border border-slate-800 bg-slate-950/60 p-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <h3 className="text-sm font-bold text-white break-words">{month.monthName}</h3>
+                        <span className="text-[11px] text-slate-400">Detalle mensual</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                        {cells.map((cell) => (
+                          <div key={cell.label} className="min-w-0">
+                            <div className="text-[11px] text-slate-400">{cell.label}</div>
+                            <div className={`font-semibold tabular-nums break-words ${cell.tone}`}>{cell.value}</div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+                <div className="space-y-2 rounded-2xl border border-amber-500/30 bg-amber-950/30 p-4">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-amber-300">Total acumulado</div>
+                  <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                    {[
+                      { label: 'Sorteos', value: String(syndicate.draws.length), tone: 'text-white' },
+                      { label: 'Aportaciones', value: money(totals.totalPagado), tone: 'text-emerald-400' },
+                      { label: 'Gasto', value: money(totals.totalJugado), tone: 'text-white' },
+                      { label: 'Premios', value: money(totals.totalPremios), tone: 'text-amber-400' },
+                      { label: 'Resultado neto', value: money(totals.totalCaja), tone: 'text-white' },
+                      { label: 'Caja arrastrada', value: money(totals.totalCaja), tone: 'text-emerald-400 font-bold' },
+                    ].map((cell) => (
+                      <div key={cell.label} className="min-w-0">
+                        <div className="text-[11px] text-slate-400">{cell.label}</div>
+                        <div className={`font-semibold tabular-nums break-words ${cell.tone}`}>{cell.value}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div className="bg-slate-950/60 border border-slate-800 rounded-2xl p-4 space-y-3 sm:p-6">
+              <h3 className="text-base font-bold text-white flex items-center gap-2"><Clock className="w-4 h-4 text-amber-400" /> Previsión de Caja para Próximos Sorteos</h3>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Con {money(totals.totalCaja)} en caja y un coste de {money(syndicate.costPerDraw)} por sorteo (5 apuestas × 1 €), la peña puede jugar <strong>{totals.futureDrawsPossible} sorteos</strong> sin aportaciones adicionales. Jugando los tres sorteos semanales (lunes, jueves y sábado), eso equivale aproximadamente a <strong>{Math.floor(totals.futureDrawsPossible / 3)} semanas</strong>.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {/* ================= REPARTO ================= */}
+        {activeTab === 'reparto' && (
+          <div className="space-y-6 min-w-0">
+            <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+              <div className="min-w-0">
+                <h1 className="text-xl sm:text-2xl font-extrabold text-white break-words">Reparto Automático de Ganancias</h1>
+                <p className="text-sm text-slate-400 break-words">Simula o ejecuta un reparto equitativo entre los {syndicate.members.length} socios. Los importes ya abonados se descuentan de la caja.</p>
+              </div>
+              {isAdmin && (
+                <button onClick={() => setShowDistributeModal(true)} className="px-5 py-2.5 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-md flex items-center gap-2 shrink-0">
+                  <DollarSign className="w-4 h-4" /> Ejecutar Reparto Ahora
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-6 min-w-0">
+              <div className="min-w-0 overflow-hidden bg-slate-950/60 border border-slate-800 rounded-2xl p-3.5 space-y-4 sm:p-6">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2 min-w-0"><Trophy className="w-5 h-5 text-amber-400 shrink-0" /> <span className="break-words">Opción A: Repartir Premios ({money(totals.totalPremios)})</span></h3>
+                  <span className="text-xs bg-slate-800 text-slate-400 px-2 py-0.5 rounded border border-slate-700 whitespace-nowrap">Seguir jugando</span>
+                </div>
+                <p className="text-xs text-slate-300">Conserva las aportaciones en caja para seguir jugando y reparte íntegramente los premios.</p>
+                <div className="bg-slate-900 rounded-xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div><div className="text-xs text-slate-400">Cada socio recibe:</div><div className="text-xl sm:text-2xl font-black text-amber-400 tabular-nums">{money(perMember(totals.totalPremios))}</div></div>
+                  <div className="text-right"><div className="text-xs text-slate-400">Caja restante:</div><div className="text-base sm:text-lg font-bold text-white tabular-nums">{money(totals.totalCaja - totals.totalPremios)}</div></div>
+                </div>
+              </div>
+              <div className="min-w-0 overflow-hidden bg-slate-950/60 border border-emerald-500/30 bg-emerald-950/10 rounded-2xl p-3.5 space-y-4 sm:p-6">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-2 min-w-0"><Wallet className="w-5 h-5 text-emerald-400 shrink-0" /> <span className="break-words">Opción B: Liquidar la Caja ({money(totals.totalCaja)})</span></h3>
+                  <span className="text-xs bg-emerald-500/20 text-emerald-300 px-2.5 py-0.5 rounded border border-emerald-500/40 font-bold whitespace-nowrap">★ Recomendada</span>
+                </div>
+                <p className="text-xs text-emerald-200/90 font-medium">Se liquida la caja en cervezas. Reparte todos los fondos disponibles para celebrarlo juntos y deja la caja a cero.</p>
+                <div className="bg-slate-900 rounded-xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div><div className="text-xs text-slate-400">Cada socio recibe:</div><div className="text-xl sm:text-2xl font-black text-emerald-400 tabular-nums">{money(perMember(totals.totalCaja))}</div></div>
+                  <div className="text-right"><div className="text-xs text-slate-400">Caja restante:</div><div className="text-base sm:text-lg font-bold text-slate-400 tabular-nums">{money(0)}</div></div>
+                </div>
+              </div>
+            </div>
+
+            <div className="overflow-hidden rounded-2xl border border-slate-800 bg-slate-950/60 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 p-3.5 sm:p-5">
+                <h3 className="text-base font-bold text-white">Desglose de Reparto Equitativo por Socio</h3>
+                <span className="text-xs text-slate-400">{syndicate.members.length} socios con derecho a reparto</span>
+              </div>
+              <div className="hidden md:block">
+                <div className="w-full overflow-x-auto">
+                  <table className="w-full table-auto text-left text-xs lg:text-sm">
+                    <thead className="bg-slate-900/90 text-slate-400 text-xs uppercase tracking-wider border-b border-slate-800">
+                      <tr>
+                        <th className="px-3 lg:px-5 py-3.5">Socio</th>
+                        <th className="px-3 lg:px-5 py-3.5 text-center">Cuota {monthNameFromKey(activeMonth)}</th>
+                        <th className="px-3 lg:px-5 py-3.5 text-right">Aportado</th>
+                        <th className="px-3 lg:px-5 py-3.5 text-right">Parte premios</th>
+                        <th className="px-3 lg:px-5 py-3.5 text-right">Parte caja</th>
+                        <th className="px-3 lg:px-5 py-3.5 text-right">Saldo individual</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-800/60">
+                      {syndicate.members.map((member) => (
+                        <tr key={member.id} className="hover:bg-slate-900/40">
+                          <td className="px-3 lg:px-5 py-3.5 font-semibold text-white">{member.name}</td>
+                          <td className="px-3 lg:px-5 py-3.5 text-center">{renderPaymentPill(member, activeMonth, true)}</td>
+                          <td className="px-3 lg:px-5 py-3.5 text-right text-slate-300 tabular-nums">{money(member.totalPaid)}</td>
+                          <td className="px-3 lg:px-5 py-3.5 text-right font-bold text-amber-400 tabular-nums">+{money(perMember(totals.totalPremios))}</td>
+                          <td className="px-3 lg:px-5 py-3.5 text-right font-bold text-emerald-400 tabular-nums">+{money(perMember(totals.totalCaja))}</td>
+                          <td className="px-3 lg:px-5 py-3.5 text-right font-bold text-white tabular-nums">{money(member.balance)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+              <div className="space-y-3 p-3.5 md:hidden">
+                {syndicate.members.map((member) => (
+                  <div key={member.id} className="min-w-0 overflow-hidden space-y-3 rounded-xl border border-slate-800 bg-slate-900/60 p-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <h4 className="text-sm font-bold text-white break-words">{member.name}</h4>
+                        <div className="text-[11px] text-slate-400">Cuota {monthNameFromKey(activeMonth)}</div>
+                      </div>
+                      {renderPaymentPill(member, activeMonth, true)}
+                    </div>
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-2 text-xs">
+                      {[
+                        { label: 'Aportado', value: money(member.totalPaid), tone: 'text-slate-300' },
+                        { label: 'Parte premios', value: `+${money(perMember(totals.totalPremios))}`, tone: 'text-amber-400 font-bold' },
+                        { label: 'Parte caja', value: `+${money(perMember(totals.totalCaja))}`, tone: 'text-emerald-400 font-bold' },
+                        { label: 'Saldo individual', value: money(member.balance), tone: 'text-white font-bold' },
+                      ].map((cell) => (
+                        <div key={cell.label} className="min-w-0">
+                          <div className="text-[11px] text-slate-400">{cell.label}</div>
+                          <div className={`font-semibold tabular-nums break-words ${cell.tone}`}>{cell.value}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {syndicate.distributions.length > 0 && (
+              <div className="bg-slate-950/60 border border-slate-800 rounded-2xl p-4 space-y-3 sm:p-6">
+                <h3 className="text-base font-bold text-white flex items-center gap-2"><History className="w-4 h-4 text-amber-400" /> Repartos ya ejecutados</h3>
+                <div className="space-y-2">
+                  {[...syndicate.distributions].reverse().map((distribution) => (
+                    <div key={distribution.id} className="flex flex-wrap items-center justify-between gap-2 text-xs bg-slate-900/60 border border-slate-800 rounded-lg p-3">
+                      <span className="text-slate-300">{formatDateShort(distribution.date)} · {distribution.type === 'premios' ? 'Premios' : distribution.type === 'caja' ? 'Liquidación de caja' : 'Importe personalizado'}</span>
+                      <span className="font-semibold text-white">{money(distribution.amount)} ({money(distribution.perMember)} / socio)</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ================= HERRAMIENTAS FIJAS (SIN CONSULTAS LIBRES) ================= */}
+        {activeTab === 'ai' && (
+          <div className="space-y-6 w-full min-w-0 max-w-4xl mx-auto">
+            <div className="text-center space-y-2">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs"><Sparkles className="w-3.5 h-3.5 shrink-0" /> Opciones fijas, sin consultas libres</div>
+              <h1 className="text-xl sm:text-3xl font-extrabold text-white break-words">Herramientas e IA de {syndicate.name}</h1>
+              <p className="text-sm text-slate-400">Estrategias ordenadas de mayor a menor probabilidad matemática y estadísticas oficiales.</p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <button
+                onClick={() => openBetCalculator('reduced')}
+                disabled={isLoadingStats}
+                className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 disabled:opacity-60 rounded-xl p-4 text-left transition-colors space-y-1"
+              >
+                <div className="text-sm font-semibold text-white">1. Sistema Reducido de Peña (Cobertura Matemática)</div>
+                <div className="text-xs text-slate-400">
+                  Maximiza la probabilidad de premios de 3 y 4 aciertos cubriendo combinaciones clave con 1 a 8 apuestas reducidas.
+                </div>
+              </button>
+              <button
+                onClick={() => openBetCalculator('gauss')}
+                disabled={isLoadingStats}
+                className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 disabled:opacity-60 rounded-xl p-4 text-left transition-colors space-y-1"
+              >
+                <div className="text-sm font-semibold text-white">2. Suma Óptima (Campana de Gauss: 115–185)</div>
+                <div className="text-xs text-slate-400">
+                  Más del 70% de los sorteos suman entre 115 y 185. Genera apuestas dentro de la zona central de probabilidad.
+                </div>
+              </button>
+              <button
+                onClick={() => openBetCalculator('balanced')}
+                disabled={isLoadingStats}
+                className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 disabled:opacity-60 rounded-xl p-4 text-left transition-colors space-y-1"
+              >
+                <div className="text-sm font-semibold text-white">3. Fórmula de Oro (3 Pares / 3 Impares)</div>
+                <div className="text-xs text-slate-400">
+                  Genera de 1 a 8 apuestas con los números más frecuentes respetando la simetría 3 pares y 3 impares (+65% de sorteos).
+                </div>
+              </button>
+              <button
+                onClick={() => openBetCalculator('highlow')}
+                disabled={isLoadingStats}
+                className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 disabled:opacity-60 rounded-xl p-4 text-left transition-colors space-y-1"
+              >
+                <div className="text-sm font-semibold text-white">4. Equilibrio Altos / Bajos y Decenas (3B + 3A)</div>
+                <div className="text-xs text-slate-400">
+                  Combina 3 bolas bajas (1–24) y 3 altas (25–49) repartidas en 4 o más decenas distintas (~63% de sorteos).
+                </div>
+              </button>
+              <button
+                onClick={() => openBetCalculator('hot')}
+                disabled={isLoadingStats}
+                className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 disabled:opacity-60 rounded-xl p-4 text-left transition-colors space-y-1"
+              >
+                <div className="text-sm font-semibold text-white">5. Calcula tu apuesta (Bolas Más Frecuentes)</div>
+                <div className="text-xs text-slate-400">
+                  Elige de 1 a 8 apuestas y calcula cada línea con los 6 números que más veces han salido en el periodo.
+                </div>
+              </button>
+              <button
+                onClick={() => openBetCalculator('cold')}
+                disabled={isLoadingStats}
+                className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 disabled:opacity-60 rounded-xl p-4 text-left transition-colors space-y-1"
+              >
+                <div className="text-sm font-semibold text-white">6. Estrategia de Números Fríos (Atrasados)</div>
+                <div className="text-xs text-slate-400">
+                  Calcula de 1 a 8 apuestas con las bolas que menos han salido en el periodo buscando la corrección hacia la media.
+                </div>
+              </button>
+              <button
+                onClick={() => openBetCalculator('antidates')}
+                disabled={isLoadingStats}
+                className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 disabled:opacity-60 rounded-xl p-4 text-left transition-colors space-y-1"
+              >
+                <div className="text-sm font-semibold text-white">7. Antifechas / Premios Menos Compartidos (32–49)</div>
+                <div className="text-xs text-slate-400">
+                  Prioriza bolas por encima del 31 para evitar combinaciones de cumpleaños (1–31) y repartir menos los premios.
+                </div>
+              </button>
+              <button
+                onClick={() => openReintegrosStudy()}
+                disabled={isLoadingStats}
+                className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 disabled:opacity-60 rounded-xl p-4 text-left transition-colors space-y-1"
+              >
+                <div className="text-sm font-semibold text-white">8. Estudio de Reintegros y Rentabilidad (0–9)</div>
+                <div className="text-xs text-slate-400">
+                  Gráfica comparativa de reintegros (10% de recuperar el boleto) para maximizar las semanas en que sale gratis.
+                </div>
+              </button>
+              <button
+                onClick={() => setShowStatsRangeModal(true)}
+                disabled={isLoadingStats}
+                className={`min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 disabled:opacity-60 rounded-xl p-4 text-left transition-colors space-y-1 ${!isAdmin ? 'sm:col-span-2' : ''}`}
+              >
+                <div className="text-sm font-semibold text-white">9. Rango de fechas para estadísticas de números</div>
+                <div className="text-xs text-slate-400">
+                  Periodo activo: {formatDateShort(statsFromDate)} al {formatDateShort(statsToDate)} ({officialStats?.totalDraws ?? 0} sorteos). Pulsa para cambiar fechas y ver el Top 12.
+                </div>
+              </button>
+              {isAdmin && (
+                <button
+                  onClick={() => setShowFixedQueryModal(true)}
+                  className="min-w-0 bg-slate-950/70 border border-slate-800 hover:border-amber-500/50 rounded-xl p-4 text-left transition-colors space-y-1"
+                >
+                  <div className="text-sm font-semibold text-white">10. Añadir consulta personalizada</div>
+                  <div className="text-xs text-slate-400">Añadir otra opción fija solo por el administrador. Se guarda para todos los socios.</div>
+                </button>
+              )}
+            </div>
+
+            {aiResponse && (
+              <div className="min-w-0 overflow-hidden bg-slate-950/80 border border-slate-800 rounded-2xl p-3.5 sm:p-5 space-y-3 shadow-xl">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-semibold text-amber-400 flex items-center gap-1.5"><Sparkles className="w-4 h-4 shrink-0" /> Resultado (también copiado al portapapeles)</div>
+                  <a
+                    href={`https://wa.me/?text=${encodeURIComponent(aiResponse)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold text-emerald-200 bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 transition-colors"
+                  >
+                    <Share2 className="w-3.5 h-3.5" /> Abrir en WhatsApp
+                  </a>
+                </div>
+                <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-3.5 sm:p-4 text-sm text-slate-200 leading-relaxed whitespace-pre-line break-words [overflow-wrap:anywhere] font-sans">{aiResponse}</div>
+              </div>
+            )}
+
+            {syndicate.fixedQueries.length > 0 && (
+              <div className="min-w-0 overflow-hidden bg-slate-950/80 border border-slate-800 rounded-2xl p-3.5 sm:p-5 shadow-xl">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {syndicate.fixedQueries.map((query) => (
+                    <div key={query.id} className="bg-slate-900/70 border border-slate-800 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="text-sm font-semibold text-white break-words">{query.title}</div>
+                        {query.description && <div className="text-xs text-slate-400 break-words">{query.description}</div>}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button onClick={() => void handleRunFixedQuery(query)} className="px-2.5 py-1 text-[11px] font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-lg">Ejecutar</button>
+                        {isAdmin && (
+                          <button onClick={() => void handleDeleteFixedQuery(query.id)} className="px-2 py-1 text-[11px] text-rose-400 hover:text-rose-300 border border-rose-500/30 rounded-lg">Eliminar</button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
         )}
       </main>
 
@@ -2540,7 +3391,7 @@ export default function App() {
             <p className="text-[11px] text-slate-400">
               {editingCombinationKind === 'bet'
                 ? 'Cada línea del boleto es una apuesta de 1 €. Puedes editar, añadir o quitar líneas (entre 1 y 5).'
-                : 'Combinación oficial publicada para esta fecha. Normalmente se recupera automáticamente a las 23:00.'}
+                : 'Combinación oficial publicada para esta fecha. Normalmente se recupera automáticamente los lunes, jueves y sábados desde las 22:00.'}
             </p>
             {editingCombinationKind === 'bet' && (
               <div className="flex flex-wrap items-center gap-1.5">
@@ -2595,6 +3446,22 @@ export default function App() {
                 </div>
               )}
             </div>
+            {editingCombinationKind === 'official' && (
+              <div className="space-y-1">
+                <label className="text-xs font-medium text-slate-400">
+                  Premio manual (€, opcional — déjalo vacío para cálculo automático de Reintegro y 3 aciertos)
+                </label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={editingPrizeInput}
+                  onChange={(e) => setEditingPrizeInput(e.target.value)}
+                  placeholder={`Automático (actual: ${money(editingWinningDraw.prizeWon)})`}
+                  className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-amber-300 font-bold placeholder:text-slate-500 placeholder:font-normal"
+                />
+              </div>
+            )}
             <div className="flex justify-end gap-3 pt-4 border-t border-slate-800">
               <button type="button" onClick={() => setEditingWinningDraw(null)} className="px-4 py-2 text-xs text-slate-300 bg-slate-900 hover:bg-slate-800 rounded-xl">Cancelar</button>
               <button type="submit" className="px-5 py-2 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-md">{editingCombinationKind === 'bet' ? 'Guardar Apuestas' : 'Guardar Combinación'}</button>
@@ -2768,27 +3635,51 @@ export default function App() {
             </div>
 
             {/* FECHA Y DÍA */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <label htmlFor="draw-date" className="text-xs font-medium text-slate-300">Fecha del sorteo:</label>
-                <input
-                  id="draw-date"
-                  type="date"
-                  required
-                  value={newDrawDate}
-                  onChange={(e) => setNewDrawDate(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-sm text-white focus:border-amber-400"
-                />
+            <div className="space-y-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label htmlFor="draw-date" className="text-xs font-medium text-slate-300">Fecha del sorteo:</label>
+                  <input
+                    id="draw-date"
+                    type="date"
+                    required
+                    value={newDrawDate}
+                    onChange={(e) => setNewDrawDate(e.target.value)}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2 text-sm text-white focus:border-amber-400"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-slate-300">Día de la semana:</label>
+                  <input
+                    type="text"
+                    readOnly
+                    value={weekdayFromDate(newDrawDate)}
+                    className="w-full bg-slate-900/60 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-slate-400"
+                  />
+                </div>
               </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-slate-300">Día de la semana:</label>
-                <input
-                  type="text"
-                  readOnly
-                  value={weekdayFromDate(newDrawDate)}
-                  className="w-full bg-slate-900/60 border border-slate-800 rounded-xl px-3.5 py-2 text-sm text-slate-400"
-                />
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[11px] text-slate-400 mr-1">Próximos sorteos (L · J · S):</span>
+                {upcomingPrimitivaDrawDates(3).map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    onClick={() => setNewDrawDate(d)}
+                    className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold border transition-colors ${
+                      newDrawDate === d
+                        ? 'bg-amber-400/20 text-amber-300 border-amber-400/60'
+                        : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500'
+                    }`}
+                  >
+                    {weekdayFromDate(d).slice(0, 3)} {formatDateShort(d).slice(0, 5)}
+                  </button>
+                ))}
               </div>
+              {newDrawDate && !isPrimitivaDrawDay(newDrawDate) && (
+                <p className="text-[11px] text-amber-300/90">
+                  La Primitiva se sortea los lunes, jueves y sábados (esta fecha cae en {weekdayFromDate(newDrawDate).toLowerCase()}).
+                </p>
+              )}
             </div>
 
             {/* NÚMERO DE APUESTAS JUGADAS */}
@@ -2969,6 +3860,16 @@ export default function App() {
               </div>
             </div>
 
+            {(() => {
+              const existingOnDate = syndicate.draws.find((draw) => draw.date === newDrawDate);
+              if (!existingOnDate) return null;
+              return (
+                <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/35 text-xs text-amber-200 leading-relaxed">
+                  Ya existe un boleto guardado para el <strong>{existingOnDate.displayDate}</strong> (sorteo #{existingOnDate.index}). Comprueba que no lo estás añadiendo dos veces.
+                </div>
+              );
+            })()}
+
             <div className="flex flex-wrap items-center justify-between gap-2.5 pt-4 border-t border-slate-800">
               <div className="text-xs font-semibold text-amber-400">
                 Total: {newDrawNumBets} apuesta{newDrawNumBets > 1 ? 's' : ''} ({money(newDrawNumBets)})
@@ -2976,17 +3877,19 @@ export default function App() {
               <div className="flex items-center gap-2 ml-auto">
                 <button
                   type="button"
+                  disabled={isSavingDraw}
                   onClick={() => setShowNewDrawModal(false)}
-                  className="px-3.5 sm:px-4 py-2 text-xs text-slate-300 bg-slate-900 hover:bg-slate-800 rounded-xl"
+                  className="px-3.5 sm:px-4 py-2 text-xs text-slate-300 bg-slate-900 hover:bg-slate-800 rounded-xl disabled:opacity-50"
                 >
                   Cancelar
                 </button>
                 <button
                   type="submit"
-                  disabled={isExtractingTicket}
-                  className="px-4 sm:px-5 py-2 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-md disabled:opacity-50"
+                  disabled={isExtractingTicket || isSavingDraw}
+                  className="px-4 sm:px-5 py-2 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-md disabled:opacity-50 flex items-center gap-1.5"
                 >
-                  Guardar Boleto
+                  {isSavingDraw && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{isSavingDraw ? 'Guardando...' : 'Guardar Boleto'}</span>
                 </button>
               </div>
             </div>
@@ -3013,6 +3916,128 @@ export default function App() {
         </Modal>
       )}
 
+      {showFeeModal && isAdmin && (
+        <Modal title="Modificar Cuota Mensual" subtitle="Se aplicará a los próximos pagos que se marquen" icon={<Settings2 className="w-5 h-5 text-amber-400" />} onClose={() => setShowFeeModal(false)}>
+          <form onSubmit={handleUpdateFee} className="space-y-4">
+            <div className="space-y-1.5">
+              <label htmlFor="monthly-fee" className="text-xs font-medium text-slate-300">Cuota por socio y mes (€):</label>
+              <input id="monthly-fee" type="number" step="0.5" min="0.5" required value={feeInput} onChange={(e) => setFeeInput(Number(e.target.value))} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-amber-400" />
+              <p className="text-[11px] text-slate-400">Por defecto son 5 €. Los cuadros ya marcados como pagados conservan el importe con el que se registraron.</p>
+            </div>
+            <div className="flex justify-end gap-3 pt-4 border-t border-slate-800">
+              <button type="button" onClick={() => setShowFeeModal(false)} className="px-4 py-2 text-xs text-slate-300 bg-slate-900 hover:bg-slate-800 rounded-xl">Cancelar</button>
+              <button type="submit" className="px-5 py-2 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-md">Guardar cuota</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {showExtraModal && isAdmin && (
+        <Modal title="Añadir Aportación Extra" subtitle="Para aportaciones fuera de la cuota mensual" icon={<Wallet className="w-5 h-5 text-amber-400" />} onClose={() => setShowExtraModal(false)}>
+          <form onSubmit={handleAddExtra} className="space-y-4">
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-300">Socio o concepto:</label>
+              <input type="text" required autoFocus value={extraForm.memberOrConcept} onChange={(e) => setExtraForm({ ...extraForm, memberOrConcept: e.target.value })} placeholder="Ej: LETI" className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-amber-400" />
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-300">Importe (€):</label>
+                <input type="number" step="0.5" min="0.5" required value={extraForm.amount} onChange={(e) => setExtraForm({ ...extraForm, amount: Number(e.target.value) })} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-amber-400" />
+              </div>
+              <div className="space-y-1.5">
+                <label className="text-xs font-medium text-slate-300">Fecha:</label>
+                <input type="date" required value={extraForm.date} onChange={(e) => setExtraForm({ ...extraForm, date: e.target.value })} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-amber-400" />
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-300">Notas (opcional):</label>
+              <input type="text" value={extraForm.notes} onChange={(e) => setExtraForm({ ...extraForm, notes: e.target.value })} placeholder="Ej: Aportación para un sorteo especial" className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-amber-400" />
+            </div>
+            <div className="flex justify-end gap-3 pt-4 border-t border-slate-800">
+              <button type="button" onClick={() => setShowExtraModal(false)} className="px-4 py-2 text-xs text-slate-300 bg-slate-900 hover:bg-slate-800 rounded-xl">Cancelar</button>
+              <button type="submit" className="px-5 py-2 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-md">Guardar extra</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {showMemberModal && isAdmin && (
+        <Modal title="Añadir Socio" subtitle="Se creará con la cuota pendiente en el mes actual" icon={<UserPlus className="w-5 h-5 text-emerald-400" />} onClose={() => setShowMemberModal(false)}>
+          <form onSubmit={handleAddMember} className="space-y-4">
+            <div className="space-y-1.5">
+              <label htmlFor="new-member-name" className="text-xs font-medium text-slate-300">Nombre del socio:</label>
+              <input id="new-member-name" type="text" required autoFocus value={newMemberForm.name} onChange={(e) => setNewMemberForm({ ...newMemberForm, name: e.target.value })} placeholder="Ej: Lucía" className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-amber-400" />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-slate-300">Notas (opcional):</label>
+              <input type="text" value={newMemberForm.notes} onChange={(e) => setNewMemberForm({ ...newMemberForm, notes: e.target.value })} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-amber-400" />
+            </div>
+            <div className="flex justify-end gap-3 pt-4 border-t border-slate-800">
+              <button type="button" onClick={() => setShowMemberModal(false)} className="px-4 py-2 text-xs text-slate-300 bg-slate-900 hover:bg-slate-800 rounded-xl">Cancelar</button>
+              <button type="submit" className="px-5 py-2 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-xl shadow-md">Añadir socio</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {showHistoryModal && selectedMemberForHistory && (() => {
+        const memberPayments = getMemberPayments(selectedMemberForHistory);
+        const totalAportado = memberTotalContributed(
+          selectedMemberForHistory,
+          syndicate.monthlyPayments,
+          syndicate.extraContributions,
+        );
+        return (
+          <Modal
+            title="Historial de Pagos y Aportaciones"
+            subtitle={`${selectedMemberForHistory.name} · ${memberPayments.filter((p) => !p.includedInBaseHistorical).length} movimientos computados`}
+            icon={<History className="w-5 h-5 text-emerald-400" />}
+            onClose={() => { setShowHistoryModal(false); setSelectedMemberForHistory(null); }}
+            width="max-w-lg"
+          >
+            <div className="space-y-2.5 max-h-[55vh] overflow-y-auto pr-1">
+              {memberPayments.length > 0 ? memberPayments.map((item) => (
+                <div key={item.id} className={`border rounded-xl p-3.5 flex items-center justify-between gap-3 ${item.includedInBaseHistorical ? 'bg-slate-900/40 border-slate-800/60 opacity-80' : 'bg-slate-900/80 border-slate-800'}`}>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-8 h-8 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-400 shrink-0">
+                      <ArrowDownRight className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-white truncate">{item.concept}</div>
+                      <div className="text-xs text-slate-400">Fecha: {formatDateShort(item.date)}</div>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className={`text-base font-extrabold tabular-nums ${item.includedInBaseHistorical ? 'text-slate-300' : 'text-emerald-400'}`}>
+                      {item.includedInBaseHistorical ? money(item.amount) : `+${money(item.amount)}`}
+                    </div>
+                    <div className="text-[10px] text-slate-500">
+                      {item.includedInBaseHistorical
+                        ? 'Ya incluido en histórico inicial'
+                        : item.isHistorical
+                          ? 'Histórico inicial'
+                          : 'Abonado'}
+                    </div>
+                  </div>
+                </div>
+              )) : (
+                <p className="text-xs text-slate-500 italic">No hay aportaciones registradas individualmente.</p>
+              )}
+            </div>
+            <div className="bg-slate-900/60 rounded-xl p-3.5 border border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span><span className="text-slate-400">Estado en {monthNameFromKey(activeMonth)}:</span> <span className={`font-semibold ${isPaidInMonth(selectedMemberForHistory.id) ? 'text-emerald-400' : 'text-rose-400'}`}>{isPaidInMonth(selectedMemberForHistory.id) ? 'Cuota pagada' : 'Cuota pendiente'}</span></span>
+              <span><span className="text-slate-400">Total aportado:</span> <strong className="text-white text-sm tabular-nums">{money(totalAportado)}</strong></span>
+            </div>
+            <div className="flex justify-between items-center pt-2 border-t border-slate-800">
+              {isAdmin ? (
+                <button onClick={() => { setExtraForm((prev) => ({ ...prev, memberOrConcept: selectedMemberForHistory.name })); setShowExtraModal(true); setShowHistoryModal(false); setSelectedMemberForHistory(null); }} className="px-3.5 py-2 text-xs font-semibold text-slate-900 bg-amber-400 hover:bg-amber-300 rounded-xl flex items-center gap-1.5"><Plus className="w-3.5 h-3.5" /> Añadir extra</button>
+              ) : <div />}
+              <button onClick={() => { setShowHistoryModal(false); setSelectedMemberForHistory(null); }} className="px-4 py-2 text-xs text-slate-300 bg-slate-900 hover:bg-slate-800 rounded-xl border border-slate-800">Cerrar</button>
+            </div>
+          </Modal>
+        );
+      })()}
+
       {showPermissionsModal && isAdmin && (
         <Modal title="Permisos y Seguridad" icon={<Shield className="w-5 h-5 text-amber-400" />} onClose={() => setShowPermissionsModal(false)}>
           <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-4 space-y-3">
@@ -3027,7 +4052,7 @@ export default function App() {
               </label>
             </div>
           </div>
-          <form onSubmit={(event) => { event.preventDefault(); void handleChangeAdminPin(currentPinInput, newPinInput); }} className="bg-slate-900/90 border border-slate-800 rounded-xl p-4 space-y-3">
+          <form onSubmit={handleChangeAdminPin} className="bg-slate-900/90 border border-slate-800 rounded-xl p-4 space-y-3">
             <div className="text-sm font-semibold text-white">Cambiar PIN de administrador</div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <input type="password" value={currentPinInput} onChange={(e) => setCurrentPinInput(e.target.value)} placeholder="PIN actual" className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:border-amber-400" />
@@ -3035,6 +4060,41 @@ export default function App() {
             </div>
             <p className="text-[11px] text-slate-400">Cambiar el PIN cierra todas las sesiones de administrador abiertas.</p>
             <button type="submit" className="px-4 py-2 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-md">Actualizar PIN</button>
+          </form>
+        </Modal>
+      )}
+
+      {showDistributeModal && isAdmin && (
+        <Modal title="Reparto de Fondos" subtitle={`Distribución equitativa entre ${syndicate.members.length} socios`} icon={<DollarSign className="w-5 h-5 text-amber-400" />} onClose={() => setShowDistributeModal(false)}>
+          <form onSubmit={handleExecuteDistribution} className="space-y-4">
+            <div className="space-y-2">
+              <label className="text-xs font-medium text-slate-300">Selecciona qué deseas repartir:</label>
+              <div className="space-y-2">
+                {([
+                  { value: 'caja', title: `Opción B: Liquidar Toda la Caja (${money(totals.totalCaja)}) — Recomendada`, detail: `${money(perMember(totals.totalCaja))} por socio. Se liquida la caja en cervezas y la caja queda a cero.`, activeClass: 'bg-emerald-950/30 border-emerald-500' },
+                  { value: 'premios', title: `Opción A: Repartir Premios (${money(totals.totalPremios)})`, detail: `${money(perMember(totals.totalPremios))} por socio. Las aportaciones siguen en caja.`, activeClass: 'bg-amber-950/30 border-amber-500' },
+                  { value: 'custom', title: 'Cantidad Personalizada', detail: 'Importe total a repartir (no puede superar la caja).', activeClass: 'bg-blue-950/30 border-blue-500' },
+                ] as const).map((option) => (
+                  <label key={option.value} className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer ${distributeType === option.value ? option.activeClass : 'bg-slate-900 border-slate-800'}`}>
+                    <input type="radio" name="distType" checked={distributeType === option.value} onChange={() => setDistributeType(option.value)} className="mt-1" />
+                    <div>
+                      <div className="text-xs font-bold text-white">{option.title}</div>
+                      <div className="text-[11px] text-slate-400">{option.detail}</div>
+                      {option.value === 'custom' && distributeType === 'custom' && (
+                        <div className="mt-2 space-y-1">
+                          <input type="number" step="1" min="1" value={customDistributeAmount} onChange={(e) => setCustomDistributeAmount(Number(e.target.value))} className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-white text-xs" placeholder="Importe total a repartir" />
+                          <div className="text-[11px] text-slate-400">Equivale a <strong>{money(perMember(Number(customDistributeAmount) || 0))}</strong> por socio.</div>
+                        </div>
+                      )}
+                    </div>
+                  </label>
+                ))}
+              </div>
+            </div>
+            <div className="flex justify-end gap-3 pt-4 border-t border-slate-800">
+              <button type="button" onClick={() => setShowDistributeModal(false)} className="px-4 py-2 text-xs text-slate-300 bg-slate-900 hover:bg-slate-800 rounded-xl">Cancelar</button>
+              <button type="submit" className="px-5 py-2 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-md">Confirmar Reparto</button>
+            </div>
           </form>
         </Modal>
       )}
@@ -3340,6 +4400,49 @@ export default function App() {
         );
       })()}
 
+      {showFixedQueryModal && isAdmin && (
+        <Modal title="Añadir consulta fija" subtitle="Solo el administrador puede crear nuevas opciones" icon={<Sparkles className="w-5 h-5 text-amber-400" />} onClose={() => setShowFixedQueryModal(false)}>
+          <form onSubmit={(event) => void handleAddFixedQuery(event)} className="space-y-4">
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-slate-300">Título del botón</span>
+              <input
+                required
+                maxLength={80}
+                value={fixedQueryForm.title}
+                onChange={(event) => setFixedQueryForm((prev) => ({ ...prev, title: event.target.value }))}
+                placeholder="Ej. Comunicado de cumpleaños"
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:border-amber-400"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-slate-300">Descripción (opcional)</span>
+              <input
+                maxLength={120}
+                value={fixedQueryForm.description}
+                onChange={(event) => setFixedQueryForm((prev) => ({ ...prev, description: event.target.value }))}
+                placeholder="Qué hace esta opción"
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:border-amber-400"
+              />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-xs font-medium text-slate-300">Texto que se mostrará y copiará</span>
+              <textarea
+                required
+                rows={5}
+                value={fixedQueryForm.result}
+                onChange={(event) => setFixedQueryForm((prev) => ({ ...prev, result: event.target.value }))}
+                placeholder="Escribe aquí el comunicado o información fija"
+                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:border-amber-400"
+              />
+            </label>
+            <div className="flex justify-end gap-3 pt-4 border-t border-slate-800">
+              <button type="button" onClick={() => setShowFixedQueryModal(false)} className="px-4 py-2 text-xs text-slate-300 bg-slate-900 hover:bg-slate-800 rounded-xl">Cancelar</button>
+              <button type="submit" className="px-5 py-2 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-md">Guardar opción fija</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
       {showStatsRangeModal && (
         <Modal
           title="Rango de fechas para estadísticas de números"
@@ -3511,22 +4614,45 @@ export default function App() {
         </Modal>
       )}
 
+      {celebrationDraw && (
+        <PrizeCelebrationModal
+          draw={celebrationDraw}
+          syndicateName={syndicate.name}
+          totalCaja={totals.totalCaja}
+          totalPremios={totals.totalPremios}
+          onClose={() => {
+            markCelebrationSeen(celebrationDraw);
+            setCelebrationDraw(null);
+          }}
+          onViewDraw={() => {
+            markCelebrationSeen(celebrationDraw);
+            setCelebrationDraw(null);
+            handleViewDrawDetails(celebrationDraw);
+          }}
+          onShare={() => {
+            markCelebrationSeen(celebrationDraw);
+            const evaluation = evaluateDrawPrize(celebrationDraw);
+            const prizeText = celebrationDraw.prizeWon > 0
+              ? money(celebrationDraw.prizeWon)
+              : (evaluation.variableCategories.join(', ') || 'Premio mayor');
+            const detail = evaluation.summary ? `\n✨ *Detalle:* ${evaluation.summary}` : '';
+            const text =
+              `🎉🏆 *¡PREMIO EN ${syndicate.name.toUpperCase()}!* 🏆🎉\n\n` +
+              `🎟️ *Sorteo #${celebrationDraw.index}:* ${celebrationDraw.dayOfWeek} ${celebrationDraw.displayDate}\n` +
+              `💰 *Premio ganado:* *+${prizeText}*${detail}\n` +
+              `🏦 *Caja actual:* ${money(totals.totalCaja)} (Premios acumulados: ${money(totals.totalPremios)})\n\n` +
+              `📲 Consulta la app en tiempo real aquí:\n${window.location.origin}`;
+            void copyToClipboard(text, '¡Copiado!', 'Mensaje de celebración copiado, listo para WhatsApp.');
+          }}
+        />
+      )}
+
       <PwaInstallPrompt />
 
       <footer className="mt-auto border-t border-slate-800/80 bg-slate-950/60 px-4 py-3 text-center text-[11px] text-slate-600">
         <span className="font-medium text-slate-500">@Miguel Marín</span>
-        <span className="mx-2 text-slate-600">·</span>
-        <span className="font-mono text-slate-400">v{__APP_VERSION__}</span>
-        <span className="mx-2 text-slate-600">·</span>
-        <span className="text-amber-400/80 text-[10px]">🎄 Felices fiestas de la peña</span>
       </footer>
 
-      <SWUpdateBanner
-        updateAvailable={updateAvailable}
-        refreshing={swRefreshing}
-        onApply={applyUpdate}
-        onDismiss={dismissUpdate}
-      />
       <ToastStack toasts={toasts} onRemove={removeToast} />
     </div>
   );
