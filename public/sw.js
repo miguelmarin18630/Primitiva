@@ -1,6 +1,6 @@
 /* Service worker con actualización inmediata (network-first para HTML, JS y CSS). */
 
-const CACHE_NAME = 'primitiva-temes-shell-v27';
+const CACHE_NAME = 'primitiva-temes-shell-v28';
 const APP_SHELL = [
   '/manifest.webmanifest',
   '/icons/icon-192.png',
@@ -39,8 +39,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // La versión del build no se cachea: debe reflejar siempre el despliegue actual.
+  const isVersionFile = url.pathname === '/version.json';
+
   // Navegación (index.html) y scripts/estilos: siempre red primero sin caché HTTP intermedia.
   const isCodeOrDoc =
+    isVersionFile ||
     request.mode === 'navigate' ||
     url.pathname === '/' ||
     url.pathname.endsWith('.html') ||
@@ -52,7 +56,7 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request, { cache: 'no-store' })
         .then((response) => {
-          if (response.ok) {
+          if (response.ok && !isVersionFile) {
             const copy = response.clone();
             const cacheKey = request.mode === 'navigate' ? '/' : request;
             void caches.open(CACHE_NAME).then((cache) => cache.put(cacheKey, copy));
@@ -60,6 +64,7 @@ self.addEventListener('fetch', (event) => {
           return response;
         })
         .catch(async () => {
+          if (isVersionFile) return Response.error();
           const fallback = await caches.match(request.mode === 'navigate' ? '/' : request);
           return fallback || Response.error();
         }),

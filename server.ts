@@ -110,6 +110,7 @@ async function startServer(): Promise<void> {
           if (
             filePath.endsWith('index.html') ||
             filePath.endsWith('sw.js') ||
+            filePath.endsWith('version.json') ||
             filePath.endsWith('manifest.webmanifest')
           ) {
             res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');

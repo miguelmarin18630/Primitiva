@@ -61,6 +61,8 @@ git add . && git commit -m "..." && git push
 
 La automatización activa es **GitHub Actions** (`.github/workflows/deploy.yml`): cada `push` a `main` instala dependencias, comprueba tipos y despliega con el action oficial de Cloudflare. También se puede lanzar a mano con *Run workflow* en la pestaña *Actions*.
 
+Las PWA que estén abiertas comprueban `/version.json` cada minuto (y al volver a la pestaña). Si detectan un build distinto al cargado, se recargan solas para pasar a la última versión. Además, el service worker se actualiza en segundo plano y elimina las cachés antiguas.
+
 Secretos necesarios en GitHub → repo → **Settings → Secrets and variables → Actions**:
 
 - `CLOUDFLARE_API_TOKEN`: token de Cloudflare con plantilla **Edit Cloudflare Workers** (y *Zone DNS Edit* sobre `marinweb.org`).

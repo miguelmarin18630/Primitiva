@@ -9,10 +9,13 @@ const pkg = JSON.parse(fs.readFileSync(path.resolve(projectRoot, 'package.json')
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, projectRoot, '');
+  // Identificador único de esta compilación: se incrusta en el JS y se publica
+  // en version.json para que las PWAs abiertas detecten que hay una versión nueva.
+  const buildTime = new Date().toISOString();
   return {
     define: {
       __APP_VERSION__: JSON.stringify(pkg.version),
-      __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
+      __BUILD_TIME__: JSON.stringify(buildTime),
     },
     plugins: [
     react(),
@@ -30,6 +33,22 @@ export default defineConfig(({ mode }) => {
         if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
           fs.cpSync(srcAssets, distAssets, { recursive: true, force: true });
         }
+      },
+    },
+    // Publica la versión del build para que la app abierta detecte despliegues
+    // nuevos y se recargue sola, incluso si la PWA sigue abierta en segundo plano.
+    {
+      name: 'emit-version-json',
+      apply: 'build',
+      closeBundle(error?: Error): void {
+        if (error) return;
+        const distDir = path.resolve(projectRoot, 'dist');
+        if (!fs.existsSync(distDir)) return;
+        fs.writeFileSync(
+          path.resolve(distDir, 'version.json'),
+          JSON.stringify({ build: buildTime }),
+          'utf-8',
+        );
       },
     },
     // Vite 8 sigue inyectando new WebSocket(...:24678) en @vite/client incluso con hmr: false.

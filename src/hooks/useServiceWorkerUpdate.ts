@@ -30,74 +30,60 @@ export function useServiceWorkerUpdate(showToastFn: (type: 'success' | 'error' |
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
 
+    let cancelled = false;
     let registration: ServiceWorkerRegistration | null = null;
 
-    const handleControllerChange = () => {
-      // A new SW has taken control - reload to get fresh content
-      if (!state.refreshing) {
-        window.location.reload();
-      }
+    const showUpdate = () => {
+      setState((prev) => (prev.updateAvailable ? prev : { updateAvailable: true, refreshing: false }));
     };
 
-    const checkForUpdate = async () => {
-      try {
-        registration = await navigator.serviceWorker.ready;
-
-        // Check if there's a waiting SW (new version installed but not active)
-        if (registration.waiting) {
-          setState({ updateAvailable: true, refreshing: false });
-          return;
+    const watchWorker = (reg: ServiceWorkerRegistration) => {
+      const worker = reg.installing;
+      if (!worker) return;
+      worker.addEventListener('statechange', () => {
+        if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+          showUpdate();
         }
+      });
+    };
 
-        // Listen for new SW installations
-        registration.addEventListener('updatefound', () => {
-          const newWorker = registration?.installing;
-          if (!newWorker) return;
-
-          newWorker.addEventListener('statechange', () => {
-            if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
-              // New version installed and waiting
-              setState({ updateAvailable: true, refreshing: false });
-            }
-          });
-        });
+    const init = async () => {
+      try {
+        const reg = await navigator.serviceWorker.ready;
+        if (cancelled) return;
+        registration = reg;
+        if (reg.waiting) showUpdate();
+        reg.addEventListener('updatefound', () => watchWorker(reg));
+        // Fuerza una comprobación al arrancar (las PWAs abiertas no navegan).
+        void reg.update();
       } catch (error) {
         console.error('Error checking for SW update:', error);
       }
     };
+    void init();
 
-    // Initial check
-    checkForUpdate();
-
-    // Listen for controller changes (SW took over)
-    navigator.serviceWorker.addEventListener('controllerchange', handleControllerChange);
-
-    // Also listen for messages from the SW
+    // Mensajes del propio service worker.
     const handleMessage = (event: MessageEvent) => {
-      if (event.data?.type === 'SW_UPDATED') {
-        setState({ updateAvailable: true, refreshing: false });
-      }
+      if (event.data?.type === 'SW_UPDATED') showUpdate();
     };
     navigator.serviceWorker.addEventListener('message', handleMessage);
 
-    // Periodic check (every 30 seconds when tab is visible)
-    const interval = setInterval(() => {
-      if (!document.hidden) checkForUpdate();
-    }, 30000);
-
-    // Check when tab becomes visible
-    const handleVisibilityChange = () => {
-      if (!document.hidden) checkForUpdate();
+    // Comprueba si hay SW nuevo cada minuto y al volver a la pestaña.
+    const checkForUpdate = () => {
+      if (document.hidden) return;
+      if (registration?.waiting) showUpdate();
+      void registration?.update();
     };
-    document.addEventListener('visibilitychange', handleVisibilityChange);
+    const interval = window.setInterval(checkForUpdate, 60_000);
+    document.addEventListener('visibilitychange', checkForUpdate);
 
     return () => {
+      cancelled = true;
       clearInterval(interval);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
-      navigator.serviceWorker.removeEventListener('controllerchange', handleControllerChange);
+      document.removeEventListener('visibilitychange', checkForUpdate);
       navigator.serviceWorker.removeEventListener('message', handleMessage);
     };
-  }, [state.refreshing, showToastFn]);
+  }, []);
 
   return { updateAvailable: state.updateAvailable, refreshing: state.refreshing, applyUpdate, dismissUpdate };
 }
