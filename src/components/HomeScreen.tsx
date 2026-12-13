@@ -1,4 +1,4 @@
-import { Calendar, Plus, Camera, CheckCircle2, Clock, Wallet, Users, ArrowDownRight, Trophy, Settings2, Share2 } from 'lucide-react';
+import { Calendar, Plus, Camera, CheckCircle2, Clock, Wallet, Users, ArrowDownRight, Trophy, Settings2, Share2, RefreshCw } from 'lucide-react';
 import type { SyndicateData, DrawRecord } from '../data/initialSyndicateData';
 import type { Totals } from '../lib/finance';
 import { money, formatDateShort, drawBetLines } from '../lib/finance';
@@ -35,6 +35,8 @@ export function HomeScreen({
   onViewTicket,
   onNavigate,
   onShare,
+  isRefreshingResults = false,
+  onRefreshResults,
 }: HomeScreenProps) {
   const nextDraw = upcomingDraws[0];
   const nextDrawBets = nextDraw ? drawBetLines(nextDraw) : [];
@@ -60,6 +62,17 @@ export function HomeScreen({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {isAdmin && onRefreshResults && (
+                <button
+                  type="button"
+                  disabled={isRefreshingResults}
+                  onClick={onRefreshResults}
+                  className="px-3 py-1.5 text-xs font-semibold text-sky-200 bg-sky-500/15 hover:bg-sky-500/25 disabled:opacity-60 border border-sky-500/35 rounded-lg transition-colors flex items-center gap-1.5"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingResults ? 'animate-spin' : ''}`} />
+                  <span>{isRefreshingResults ? 'Comprobando...' : 'Actualizar resultados'}</span>
+                </button>
+              )}
               {isAdmin && (
                 <button
                   type="button"
@@ -100,9 +113,12 @@ export function HomeScreen({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 pt-2">
-            <button onClick={() => onViewTicket(nextDraw)} className="px-3 py-1.5 text-xs font-medium text-emerald-300 bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-700/60 rounded-lg transition-colors flex items-center gap-1.5">
+            <button onClick={onShare} className="px-3 py-1.5 text-xs font-medium text-emerald-300 bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-700/60 rounded-lg transition-colors flex items-center gap-1.5">
               <Share2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
               <span>Compartir este boleto</span>
+            </button>
+            <button onClick={() => onViewTicket(nextDraw)} className="px-3 py-1.5 text-xs font-medium text-slate-300 bg-slate-800 hover:bg-slate-700 border border-slate-700 rounded-lg transition-colors">
+              Ver boleto
             </button>
           </div>
         </section>
@@ -166,9 +182,21 @@ export function HomeScreen({
         <section className="bg-slate-950/60 border border-slate-800 rounded-2xl p-4 space-y-3 min-w-0">
           <h3 className="text-sm font-semibold text-white">Último resultado disponible</h3>
           <p className="text-xs text-slate-400">No hay sorteos por celebrar. Ve a Boletos para ver el histórico completo.</p>
-          <button onClick={() => onNavigate('tickets')} className="px-3 py-1.5 text-xs font-semibold text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 rounded-lg transition-colors">
-            Ver todos los sorteos
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button onClick={() => onNavigate('tickets')} className="px-3 py-1.5 text-xs font-semibold text-amber-300 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 rounded-lg transition-colors">
+              Ver todos los sorteos
+            </button>
+            {isAdmin && onRefreshResults && (
+              <button
+                onClick={onRefreshResults}
+                disabled={isRefreshingResults}
+                className="px-3 py-1.5 text-xs font-semibold text-sky-300 bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 rounded-lg transition-colors flex items-center gap-1.5 disabled:opacity-50"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingResults ? 'animate-spin' : ''}`} />
+                {isRefreshingResults ? 'Actualizando...' : 'Actualizar resultados'}
+              </button>
+            )}
+          </div>
         </section>
       )}
     </div>

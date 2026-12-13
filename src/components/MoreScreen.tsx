@@ -17,12 +17,12 @@ interface MoreScreenProps {
   onShare: () => void;
   onExportData: () => void;
   onImportData: (event: React.ChangeEvent<HTMLInputElement>) => void;
-  onExecuteDistribution: (event: React.FormEvent) => void;
-  onAddFixedQuery: (event: React.FormEvent) => void;
+  onExecuteDistribution: (type: 'premios' | 'caja' | 'custom', customAmount: number) => Promise<boolean>;
+  onAddFixedQuery: (form: { title: string; description: string; result: string }) => Promise<boolean>;
   onDeleteFixedQuery: (id: string) => void;
   onResetToRealData: () => void;
   onToggleSociosAddBets: (value: boolean) => void;
-  onChangeAdminPin: (event: React.FormEvent) => void;
+  onChangeAdminPin: (currentPin: string, newPin: string) => Promise<boolean>;
   permissions: { sociosCanAddBets: boolean };
   // Estadísticas y herramientas
   onOpenBetCalculator: (strategy: BetStrategy) => void;
@@ -65,20 +65,30 @@ export function MoreScreen({
   const [newPinInput, setNewPinInput] = useState('');
   const [currentPinInput, setCurrentPinInput] = useState('');
 
-  const handleExecuteDistribution = useCallback((event: FormEvent) => {
+  const handleExecuteDistribution = useCallback(async (event: FormEvent) => {
     event.preventDefault();
-    onExecuteDistribution(event);
-  }, [onExecuteDistribution]);
+    const ok = await onExecuteDistribution(distributeType, customDistributeAmount);
+    if (ok) setShowDistributeModal(false);
+  }, [onExecuteDistribution, distributeType, customDistributeAmount]);
 
-  const handleAddFixedQuery = useCallback((event: FormEvent) => {
+  const handleAddFixedQuery = useCallback(async (event: FormEvent) => {
     event.preventDefault();
-    onAddFixedQuery(event);
-  }, [onAddFixedQuery]);
+    const ok = await onAddFixedQuery(fixedQueryForm);
+    if (ok) {
+      setFixedQueryForm({ title: '', description: '', result: '' });
+      setShowFixedQueryModal(false);
+    }
+  }, [onAddFixedQuery, fixedQueryForm]);
 
-  const handleChangePin = useCallback((event: FormEvent) => {
+  const handleChangePin = useCallback(async (event: FormEvent) => {
     event.preventDefault();
-    onChangeAdminPin(event);
-  }, [onChangeAdminPin]);
+    const ok = await onChangeAdminPin(currentPinInput, newPinInput);
+    if (ok) {
+      setShowPermissionsModal(false);
+      setCurrentPinInput('');
+      setNewPinInput('');
+    }
+  }, [onChangeAdminPin, currentPinInput, newPinInput]);
 
   const distributeOptions = [
     { type: 'premios' as const, label: 'Repartir solo premios', amount: totals.totalPremios, perMember: perMember(totals.totalPremios, memberCount), hint: `Quedan ${money(totals.totalCaja - totals.totalPremios)} en caja` },
@@ -345,7 +355,7 @@ export function MoreScreen({
                 {distributeOptions.map((opt) => (
                   <label key={opt.type} className={`flex items-center gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${distributeType === opt.type ? 'border-amber-500/40 bg-amber-500/10' : 'border-slate-800 hover:border-slate-700'}`}>
                     <input type="radio" name="distributeType" value={opt.type} checked={distributeType === opt.type} onChange={() => setDistributeType(opt.type as 'premios' | 'caja' | 'custom')} className="sr-only" />
-                    <div className="w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${distributeType === opt.type ? 'border-amber-400 bg-amber-400' : 'border-slate-600'}">
+                    <div className={`w-5 h-5 rounded-full border-2 flex items-center justify-center shrink-0 ${distributeType === opt.type ? 'border-amber-400 bg-amber-400' : 'border-slate-600'}`}>
                       {distributeType === opt.type && <span className="w-2 h-2 rounded-full bg-slate-950" />}
                     </div>
                     <div className="flex-1 min-w-0">

@@ -1,4 +1,5 @@
-import { Calendar, Filter, Camera, Sparkles, Image as ImageIcon, Trash2, Edit2, Share2, Plus } from 'lucide-react';
+import { Calendar, Filter, Camera, Sparkles, Image as ImageIcon, Trash2, Edit2, Share2, Plus, RefreshCw } from 'lucide-react';
+import { useMemo } from 'react';
 import type { DrawRecord, SyndicateData } from '../data/initialSyndicateData';
 import { money, formatDateShort, drawBetLines, weekdayFromDate } from '../lib/finance';
 import { LotteryBall } from './LotteryBall';
@@ -23,13 +24,12 @@ interface TicketsScreenProps {
   extractingDrawId: string | null;
   viewingTicketDraw: DrawRecord | null;
   setViewingTicketDraw: (draw: DrawRecord | null) => void;
+  isRefreshingResults?: boolean;
+  onRefreshResults?: () => void;
 }
 
 const MONTH_OPTIONS = [
   { value: 'all', label: 'Todos los meses' },
-  ...Array.from(new Set(['2026-11', '2026-10', '2026-09', '2026-08', '2026-07', '2026-06', '2026-05', '2026-04', '2026-03'].filter(m =>
-    new Date(m + '-01') <= new Date()
-  ))).map(m => ({ value: m, label: new Date(m + '-01').toLocaleDateString('es-ES', { month: 'long', year: 'numeric' }) })),
 ];
 
 export function TicketsScreen({
@@ -51,6 +51,8 @@ export function TicketsScreen({
   extractingDrawId,
   viewingTicketDraw,
   setViewingTicketDraw,
+  isRefreshingResults = false,
+  onRefreshResults,
 }: TicketsScreenProps) {
   const filteredDraws = draws
     .filter((d) => {
@@ -63,6 +65,19 @@ export function TicketsScreen({
   const pendingCount = draws.filter((d) => !d.officialCombination).length;
   const prizeCount = draws.filter((d) => d.prizeWon > 0).length;
 
+  const monthOptions = useMemo(() => {
+    const months = Array.from(new Set(draws.map((draw) => draw.date.slice(0, 7))))
+      .filter((month) => /^\d{4}-\d{2}$/.test(month))
+      .sort((a, b) => b.localeCompare(a));
+    return [
+      ...MONTH_OPTIONS,
+      ...months.map((month) => ({
+        value: month,
+        label: new Date(`${month}-01T00:00:00`).toLocaleDateString('es-ES', { month: 'long', year: 'numeric' }),
+      })),
+    ];
+  }, [draws]);
+
   return (
     <div className="space-y-5 min-w-0">
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -72,11 +87,23 @@ export function TicketsScreen({
             {draws.length} sorteos registrados · {pendingCount} pendientes de resultado · {prizeCount} con premio
           </p>
         </div>
-        {canAddBets && (
-          <button onClick={onAddDraw} className="px-4 py-2 text-xs font-semibold text-slate-950 bg-gradient-to-r from-amber-400 to-amber-500 rounded-xl hover:from-amber-300 hover:to-amber-400 transition-colors flex items-center gap-1.5 shadow-md shrink-0">
-            <Plus className="w-4 h-4" /> Añadir boleto
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {isAdmin && onRefreshResults && (
+            <button
+              onClick={onRefreshResults}
+              disabled={isRefreshingResults}
+              className="px-3 py-2 text-xs font-semibold text-sky-300 bg-sky-500/10 hover:bg-sky-500/20 border border-sky-500/30 rounded-xl flex items-center gap-1.5 disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshingResults ? 'animate-spin' : ''}`} />
+              {isRefreshingResults ? 'Actualizando...' : 'Actualizar resultados'}
+            </button>
+          )}
+          {canAddBets && (
+            <button onClick={onAddDraw} className="px-4 py-2 text-xs font-semibold text-slate-950 bg-gradient-to-r from-amber-400 to-amber-500 rounded-xl hover:from-amber-300 hover:to-amber-400 transition-colors flex items-center gap-1.5 shadow-md shrink-0">
+              <Plus className="w-4 h-4" /> Añadir boleto
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -85,7 +112,7 @@ export function TicketsScreen({
           onChange={(e) => onFilterChange({ month: e.target.value })}
           className="px-3 py-2 text-sm bg-slate-900 border border-slate-700 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-amber-500"
         >
-          {MONTH_OPTIONS.map((opt) => (
+          {monthOptions.map((opt) => (
             <option key={opt.value} value={opt.value}>{opt.label}</option>
           ))}
         </select>

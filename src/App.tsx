@@ -5,9 +5,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import {
-  ArrowDownRight, ArrowUpRight, Calendar, Camera, CheckCircle2, ChevronDown, Clock,
-  DollarSign, Download, ExternalLink, Eye, Filter, History, Plus, RefreshCw, Settings2, Share2, Shield,
-  ShieldCheck, Sparkles, Trash2, Trophy, Unlock, Upload, UserPlus, Users, Wallet,
+  Calendar, Camera, CheckCircle2, Clock,
+  Download, ExternalLink, Eye, Plus, Share2, Shield,
+  ShieldCheck, Sparkles, Trash2, Trophy, Unlock, Upload, Users,
   Image as ImageIcon,
 } from 'lucide-react';
 import {
@@ -150,9 +150,6 @@ export default function App() {
   const [showPermissionsModal, setShowPermissionsModal] = useState(false);
 
   const [showNewDrawModal, setShowNewDrawModal] = useState(false);
-  const [showHistoryModal, setShowHistoryModal] = useState(false);
-  const [selectedMemberForHistory, setSelectedMemberForHistory] = useState<Member | null>(null);
-  const [showDistributeModal, setShowDistributeModal] = useState(false);
   const [copiedNotification, setCopiedNotification] = useState(false);
   const [viewingTicketDraw, setViewingTicketDraw] = useState<DrawRecord | null>(null);
   const [extractingDrawId, setExtractingDrawId] = useState<string | null>(null);
@@ -185,8 +182,6 @@ export default function App() {
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
 
-  const [distributeType, setDistributeType] = useState<'premios' | 'caja' | 'custom'>('caja');
-  const [customDistributeAmount, setCustomDistributeAmount] = useState(50);
   const [showCalculateBetModal, setShowCalculateBetModal] = useState(false);
   const [calcBetCount, setCalcBetCount] = useState(5);
   const [calcBetStrategy, setCalcBetStrategy] = useState<BetStrategy>('reduced');
@@ -195,19 +190,8 @@ export default function App() {
 
   // ---------- Cuotas mensuales, extras y alta/baja de socios ----------
   const [selectedMonth, setSelectedMonth] = useState(() => todayISO().slice(0, 7));
-  const [newMonthInput, setNewMonthInput] = useState(() => todayISO().slice(0, 7));
-  const [showFeeModal, setShowFeeModal] = useState(false);
-  const [feeInput, setFeeInput] = useState(5);
-  const [showExtraModal, setShowExtraModal] = useState(false);
-  const [extraForm, setExtraForm] = useState({
-    memberOrConcept: '', amount: 3, date: todayISO(), notes: '',
-  });
-  const [showMemberModal, setShowMemberModal] = useState(false);
-  const [newMemberForm, setNewMemberForm] = useState({ name: '', notes: '' });
 
   const [aiResponse, setAiResponse] = useState('');
-  const [showFixedQueryModal, setShowFixedQueryModal] = useState(false);
-  const [fixedQueryForm, setFixedQueryForm] = useState({ title: '', description: '', result: '' });
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -248,60 +232,6 @@ export default function App() {
     const paid = monthKey === activeMonth ? paidThisMonth : paidMembersInMonth(syndicate, monthKey);
     return paid.has(memberId);
   };
-
-  /** Agrupa el histórico arrastrado y todas las cuotas y extras registrados con fecha e importe exactos. */
-  const getMemberPayments = useCallback((member: Member) => {
-    const list: { id: string; date: string; amount: number; concept: string; isHistorical?: boolean }[] = [];
-    const seenIds = new Set<string>();
-
-    // 1. Pagos históricos base del socio
-    for (const p of member.paymentsHistory) {
-      if (!seenIds.has(p.id)) {
-        seenIds.add(p.id);
-        list.push({
-          id: p.id,
-          date: p.date,
-          amount: p.amount,
-          concept: p.concept || 'Aportación inicial (histórico)',
-          isHistorical: true,
-        });
-      }
-    }
-
-    // 2. Pagos de cuotas mensuales registrados en syndicate.monthlyPayments
-    for (const mp of syndicate.monthlyPayments) {
-      if (mp.memberId === member.id && !seenIds.has(mp.id)) {
-        seenIds.add(mp.id);
-        list.push({
-          id: mp.id,
-          date: mp.date,
-          amount: mp.amount,
-          concept: `Cuota mensual ${monthNameFromKey(mp.month)}`,
-          isHistorical: !!mp.historical,
-        });
-      }
-    }
-
-    // 3. Aportaciones extraordinarias de este socio en syndicate.extraContributions
-    const nameLower = member.name.trim().toLowerCase();
-    for (const ec of syndicate.extraContributions) {
-      if (
-        (ec.memberOrConcept.trim().toLowerCase() === nameLower || ec.memberOrConcept === member.id) &&
-        !seenIds.has(ec.id)
-      ) {
-        seenIds.add(ec.id);
-        list.push({
-          id: ec.id,
-          date: ec.date,
-          amount: ec.amount,
-          concept: ec.notes ? `Extra: ${ec.notes}` : 'Aportación extraordinaria',
-          isHistorical: false,
-        });
-      }
-    }
-
-    return list.sort((a, b) => b.date.localeCompare(a.date));
-  }, [syndicate.monthlyPayments, syndicate.extraContributions]);
 
   const filteredDraws = useMemo(
     () => syndicate.draws
@@ -388,26 +318,27 @@ export default function App() {
     );
   };
 
-  const handleChangeAdminPin = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!isAdmin || !auth) return;
-    const newPin = newPinInput.trim();
+  const handleChangeAdminPin = async (currentPin: string, nextPin: string): Promise<boolean> => {
+    if (!isAdmin || !auth) return false;
+    const newPin = nextPin.trim();
     if (newPin.length < 4) {
       showToast('error', 'El nuevo PIN debe tener al menos 4 caracteres.', 'Error en PIN');
-      return;
+      return false;
     }
-    if (!currentPinInput.trim()) {
+    if (!currentPin.trim()) {
       showToast('error', 'Introduce el PIN actual para poder cambiarlo.', 'Error en PIN');
-      return;
+      return false;
     }
     try {
-      const nextAuth = await changeAdminPin(currentPinInput.trim(), newPin, auth);
+      const nextAuth = await changeAdminPin(currentPin.trim(), newPin, auth);
       updateAuth(nextAuth || auth);
       setNewPinInput('');
       setCurrentPinInput('');
       showToast('success', 'PIN de administrador actualizado. Las sesiones anteriores han quedado cerradas.', 'Seguridad Actualizada');
+      return true;
     } catch (error: any) {
       showToast('error', error.message || 'No se pudo cambiar el PIN.', 'Error en PIN');
+      return false;
     }
   };
 
@@ -809,20 +740,19 @@ export default function App() {
     );
   };
 
-  const handleAddMonth = async (event: FormEvent) => {
-    event.preventDefault();
+  const handleAddMonth = async (key: string) => {
     if (!isAdmin) return;
-    const key = newMonthInput.trim();
-    if (!/^\d{4}-\d{2}$/.test(key)) {
+    const monthKey = key.trim();
+    if (!/^\d{4}-\d{2}$/.test(monthKey)) {
       showToast('error', 'Selecciona un mes válido (AAAA-MM).', 'Error en mes');
       return;
     }
-    if (syndicate.months.includes(key)) {
+    if (syndicate.months.includes(monthKey)) {
       showToast('info', 'Ese mes ya está en el tablero.', 'Mes existente');
       return;
     }
-    const months = [...syndicate.months, key].sort((a, b) => a.localeCompare(b));
-    const isNewLatest = key > latestMonth;
+    const months = [...syndicate.months, monthKey].sort((a, b) => a.localeCompare(b));
+    const isNewLatest = monthKey > latestMonth;
     const ok = await commit((prev) => ({
       ...prev,
       months,
@@ -832,15 +762,13 @@ export default function App() {
       showToast('error', 'No se pudo añadir el mes.');
       return;
     }
-    setSelectedMonth(key);
-    setNewMonthInput(todayISO().slice(0, 7));
-    showToast('success', `${monthNameFromKey(key)} añadido al tablero de cuotas.`, 'Mes Añadido');
+    setSelectedMonth(monthKey);
+    showToast('success', `${monthNameFromKey(monthKey)} añadido al tablero de cuotas.`, 'Mes Añadido');
   };
 
-  const handleUpdateFee = async (event: FormEvent) => {
-    event.preventDefault();
+  const handleUpdateFee = async (feeValue: number) => {
     if (!isAdmin) return;
-    const fee = roundMoney(Number(feeInput));
+    const fee = roundMoney(Number(feeValue));
     if (!Number.isFinite(fee) || fee <= 0) {
       showToast('error', 'La cuota mensual debe ser superior a 0 €.', 'Error en cuota');
       return;
@@ -850,15 +778,13 @@ export default function App() {
       showToast('error', 'No se pudo actualizar la cuota mensual.');
       return;
     }
-    setShowFeeModal(false);
     showToast('success', `Cuota mensual actualizada a ${money(fee)} por socio.`, 'Cuota Configurada');
   };
 
-  const handleAddExtra = async (event: FormEvent) => {
-    event.preventDefault();
+  const handleAddExtra = async (input: Omit<ExtraContribution, 'id'>) => {
     if (!isAdmin) return;
-    const concept = extraForm.memberOrConcept.trim();
-    const amount = roundMoney(Number(extraForm.amount));
+    const concept = input.memberOrConcept.trim();
+    const amount = roundMoney(Number(input.amount));
     if (!concept) {
       showToast('error', 'Indica el socio o el concepto de la aportación.', 'Error en extra');
       return;
@@ -871,16 +797,14 @@ export default function App() {
       id: `ec_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       memberOrConcept: concept,
       amount,
-      date: extraForm.date || todayISO(),
-      notes: extraForm.notes.trim(),
+      date: input.date || todayISO(),
+      notes: (input.notes ?? '').trim(),
     };
     const ok = await commit((prev) => ({ ...prev, extraContributions: [...prev.extraContributions, record] }));
     if (!ok) {
       showToast('error', 'No se pudo guardar la aportación extra.');
       return;
     }
-    setShowExtraModal(false);
-    setExtraForm({ memberOrConcept: '', amount: 3, date: todayISO(), notes: '' });
     showToast('success', `Aportación extra de ${money(amount)} registrada para ${concept}.`, 'Extra Añadido');
   };
 
@@ -890,10 +814,9 @@ export default function App() {
     showToast(ok ? 'info' : 'error', ok ? 'Aportación extra eliminada. La caja se ha recalculado.' : 'No se pudo eliminar la aportación.', 'Extra Eliminado');
   };
 
-  const handleAddMember = async (event: FormEvent) => {
-    event.preventDefault();
+  const handleAddMember = async (input: { name: string; notes?: string }) => {
     if (!isAdmin) return;
-    const name = newMemberForm.name.trim();
+    const name = input.name.trim();
     if (!name) {
       showToast('error', 'Escribe el nombre del nuevo socio.', 'Error al añadir socio');
       return;
@@ -909,7 +832,7 @@ export default function App() {
       joinedDate: todayISO(),
       isUpToDate: false,
       balance: 0,
-      notes: newMemberForm.notes.trim() || undefined,
+      notes: input.notes?.trim() || undefined,
       paymentsHistory: [],
     };
     const ok = await commit((prev) => ({ ...prev, members: [...prev.members, record] }));
@@ -917,8 +840,6 @@ export default function App() {
       showToast('error', 'No se pudo añadir el socio.');
       return;
     }
-    setShowMemberModal(false);
-    setNewMemberForm({ name: '', notes: '' });
     showToast('success', `${name} añadido a la peña. Su cuota queda pendiente en ${monthNameFromKey(latestMonth)}.`, 'Socio Añadido');
   };
 
@@ -952,24 +873,26 @@ export default function App() {
     showToast(ok ? 'info' : 'error', ok ? `${member.name} dado de baja.` : 'No se pudo dar de baja al socio.', 'Socio Eliminado');
   };
 
-  const handleExecuteDistribution = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!isAdmin) return;
-    const rawAmount = distributeType === 'premios'
+  const handleExecuteDistribution = async (
+    type: 'premios' | 'caja' | 'custom',
+    customAmount: number,
+  ): Promise<boolean> => {
+    if (!isAdmin) return false;
+    const rawAmount = type === 'premios'
       ? totals.totalPremios
-      : distributeType === 'caja'
+      : type === 'caja'
         ? totals.totalCaja
-        : Number(customDistributeAmount);
+        : Number(customAmount);
 
     if (!Number.isFinite(rawAmount) || rawAmount <= 0 || rawAmount > totals.totalCaja) {
       showToast('error', `La cantidad a repartir debe estar entre 0,01 € y ${money(totals.totalCaja)}.`, 'Error en reparto');
-      return;
+      return false;
     }
     const amount = roundMoney(rawAmount);
     const share = perMember(amount);
     if (share <= 0) {
       showToast('error', 'El importe por socio debe ser superior a 0 €.');
-      return;
+      return false;
     }
 
     const ok = await commit((prev) => ({
@@ -977,15 +900,15 @@ export default function App() {
       members: prev.members.map((member) => ({ ...member, balance: roundMoney(member.balance + share) })),
       distributions: [
         ...prev.distributions,
-        { id: `dist_${Date.now()}`, date: todayISO(), type: distributeType, amount, perMember: share },
+        { id: `dist_${Date.now()}`, date: todayISO(), type, amount, perMember: share },
       ],
     }));
     if (!ok) {
       showToast('error', 'No se pudo ejecutar el reparto.');
-      return;
+      return false;
     }
-    setShowDistributeModal(false);
     showToast('success', `Reparto completado: ${money(share)} por socio (total ${money(amount)}). La caja ya refleja el pago.`, 'Reparto Exitoso');
+    return true;
   };
 
   const handleUploadTicketPhoto = async (drawId: string) => {
@@ -2043,26 +1966,24 @@ export default function App() {
     await showFixedResult(query.result, 'Resultado copiado al portapapeles.');
   };
 
-  const handleAddFixedQuery = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!isAdmin) return;
-    const title = fixedQueryForm.title.trim();
-    const result = fixedQueryForm.result.trim();
-    if (!title || !result) return;
+  const handleAddFixedQuery = async (form: { title: string; description: string; result: string }): Promise<boolean> => {
+    if (!isAdmin) return false;
+    const title = form.title.trim();
+    const result = form.result.trim();
+    if (!title || !result) return false;
     const query: FixedQuery = {
       id: `fq_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       title,
-      description: fixedQueryForm.description.trim(),
+      description: form.description.trim(),
       result,
     };
     const ok = await commit((prev) => ({ ...prev, fixedQueries: [...prev.fixedQueries, query] }));
     if (ok) {
-      setFixedQueryForm({ title: '', description: '', result: '' });
-      setShowFixedQueryModal(false);
       showToast('success', 'Opción fija añadida y sincronizada con todos los socios.', 'Opción añadida');
     } else {
       showToast('error', 'No se pudo guardar la opción fija.', 'Error');
     }
+    return ok;
   };
 
   const handleDeleteFixedQuery = async (id: string) => {
@@ -2414,6 +2335,8 @@ export default function App() {
             extractingDrawId={extractingDrawId}
             viewingTicketDraw={viewingTicketDraw}
             setViewingTicketDraw={setViewingTicketDraw}
+            isRefreshingResults={isRefreshingResults}
+            onRefreshResults={handleRefreshResults}
           />
         )}
 
@@ -2987,116 +2910,6 @@ export default function App() {
         </Modal>
       )}
 
-      {showFeeModal && isAdmin && (
-        <Modal title="Modificar Cuota Mensual" subtitle="Se aplicará a los próximos pagos que se marquen" icon={<Settings2 className="w-5 h-5 text-amber-400" />} onClose={() => setShowFeeModal(false)}>
-          <form onSubmit={handleUpdateFee} className="space-y-4">
-            <div className="space-y-1.5">
-              <label htmlFor="monthly-fee" className="text-xs font-medium text-slate-300">Cuota por socio y mes (€):</label>
-              <input id="monthly-fee" type="number" step="0.5" min="0.5" required value={feeInput} onChange={(e) => setFeeInput(Number(e.target.value))} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-amber-400" />
-              <p className="text-[11px] text-slate-400">Por defecto son 5 €. Los cuadros ya marcados como pagados conservan el importe con el que se registraron.</p>
-            </div>
-            <div className="flex justify-end gap-3 pt-4 border-t border-slate-800">
-              <button type="button" onClick={() => setShowFeeModal(false)} className="px-4 py-2 text-xs text-slate-300 bg-slate-900 hover:bg-slate-800 rounded-xl">Cancelar</button>
-              <button type="submit" className="px-5 py-2 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-md">Guardar cuota</button>
-            </div>
-          </form>
-        </Modal>
-      )}
-
-      {showExtraModal && isAdmin && (
-        <Modal title="Añadir Aportación Extra" subtitle="Para aportaciones fuera de la cuota mensual" icon={<Wallet className="w-5 h-5 text-amber-400" />} onClose={() => setShowExtraModal(false)}>
-          <form onSubmit={handleAddExtra} className="space-y-4">
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-300">Socio o concepto:</label>
-              <input type="text" required autoFocus value={extraForm.memberOrConcept} onChange={(e) => setExtraForm({ ...extraForm, memberOrConcept: e.target.value })} placeholder="Ej: LETI" className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-amber-400" />
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-slate-300">Importe (€):</label>
-                <input type="number" step="0.5" min="0.5" required value={extraForm.amount} onChange={(e) => setExtraForm({ ...extraForm, amount: Number(e.target.value) })} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-amber-400" />
-              </div>
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-slate-300">Fecha:</label>
-                <input type="date" required value={extraForm.date} onChange={(e) => setExtraForm({ ...extraForm, date: e.target.value })} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-amber-400" />
-              </div>
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-300">Notas (opcional):</label>
-              <input type="text" value={extraForm.notes} onChange={(e) => setExtraForm({ ...extraForm, notes: e.target.value })} placeholder="Ej: Aportación para un sorteo especial" className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-amber-400" />
-            </div>
-            <div className="flex justify-end gap-3 pt-4 border-t border-slate-800">
-              <button type="button" onClick={() => setShowExtraModal(false)} className="px-4 py-2 text-xs text-slate-300 bg-slate-900 hover:bg-slate-800 rounded-xl">Cancelar</button>
-              <button type="submit" className="px-5 py-2 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-md">Guardar extra</button>
-            </div>
-          </form>
-        </Modal>
-      )}
-
-      {showMemberModal && isAdmin && (
-        <Modal title="Añadir Socio" subtitle="Se creará con la cuota pendiente en el mes actual" icon={<UserPlus className="w-5 h-5 text-emerald-400" />} onClose={() => setShowMemberModal(false)}>
-          <form onSubmit={handleAddMember} className="space-y-4">
-            <div className="space-y-1.5">
-              <label htmlFor="new-member-name" className="text-xs font-medium text-slate-300">Nombre del socio:</label>
-              <input id="new-member-name" type="text" required autoFocus value={newMemberForm.name} onChange={(e) => setNewMemberForm({ ...newMemberForm, name: e.target.value })} placeholder="Ej: Lucía" className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-amber-400" />
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-slate-300">Notas (opcional):</label>
-              <input type="text" value={newMemberForm.notes} onChange={(e) => setNewMemberForm({ ...newMemberForm, notes: e.target.value })} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white focus:border-amber-400" />
-            </div>
-            <div className="flex justify-end gap-3 pt-4 border-t border-slate-800">
-              <button type="button" onClick={() => setShowMemberModal(false)} className="px-4 py-2 text-xs text-slate-300 bg-slate-900 hover:bg-slate-800 rounded-xl">Cancelar</button>
-              <button type="submit" className="px-5 py-2 text-xs font-semibold text-slate-950 bg-emerald-400 hover:bg-emerald-300 rounded-xl shadow-md">Añadir socio</button>
-            </div>
-          </form>
-        </Modal>
-      )}
-
-      {showHistoryModal && selectedMemberForHistory && (() => {
-        const memberPayments = getMemberPayments(selectedMemberForHistory);
-        const totalAportado = roundMoney(memberPayments.reduce((acc, p) => acc + p.amount, 0));
-        return (
-          <Modal
-            title="Historial de Pagos y Aportaciones"
-            subtitle={`${selectedMemberForHistory.name} · ${memberPayments.length} pagos registrados`}
-            icon={<History className="w-5 h-5 text-emerald-400" />}
-            onClose={() => { setShowHistoryModal(false); setSelectedMemberForHistory(null); }}
-            width="max-w-lg"
-          >
-            <div className="space-y-2.5 max-h-[55vh] overflow-y-auto pr-1">
-              {memberPayments.length > 0 ? memberPayments.map((item) => (
-                <div key={item.id} className="bg-slate-900/80 border border-slate-800 rounded-xl p-3.5 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-8 h-8 rounded-lg bg-emerald-500/10 flex items-center justify-center text-emerald-400 shrink-0">
-                      <ArrowDownRight className="w-4 h-4" />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="text-sm font-semibold text-white truncate">{item.concept}</div>
-                      <div className="text-xs text-slate-400">Fecha: {formatDateShort(item.date)}</div>
-                    </div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <div className="text-base font-extrabold text-emerald-400 tabular-nums">+{money(item.amount)}</div>
-                    <div className="text-[10px] text-slate-500">{item.isHistorical ? 'Histórico arrastrado' : 'Abonado'}</div>
-                  </div>
-                </div>
-              )) : (
-                <p className="text-xs text-slate-500 italic">No hay aportaciones registradas individualmente.</p>
-              )}
-            </div>
-            <div className="bg-slate-900/60 rounded-xl p-3.5 border border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs">
-              <span><span className="text-slate-400">Estado en {monthNameFromKey(activeMonth)}:</span> <span className={`font-semibold ${isPaidInMonth(selectedMemberForHistory.id) ? 'text-emerald-400' : 'text-rose-400'}`}>{isPaidInMonth(selectedMemberForHistory.id) ? 'Cuota pagada' : 'Cuota pendiente'}</span></span>
-              <span><span className="text-slate-400">Total aportado:</span> <strong className="text-white text-sm tabular-nums">{money(totalAportado)}</strong></span>
-            </div>
-            <div className="flex justify-between items-center pt-2 border-t border-slate-800">
-              {isAdmin ? (
-                <button onClick={() => { setExtraForm((prev) => ({ ...prev, memberOrConcept: selectedMemberForHistory.name })); setShowExtraModal(true); setShowHistoryModal(false); setSelectedMemberForHistory(null); }} className="px-3.5 py-2 text-xs font-semibold text-slate-900 bg-amber-400 hover:bg-amber-300 rounded-xl flex items-center gap-1.5"><Plus className="w-3.5 h-3.5" /> Añadir extra</button>
-              ) : <div />}
-              <button onClick={() => { setShowHistoryModal(false); setSelectedMemberForHistory(null); }} className="px-4 py-2 text-xs text-slate-300 bg-slate-900 hover:bg-slate-800 rounded-xl border border-slate-800">Cerrar</button>
-            </div>
-          </Modal>
-        );
-      })()}
-
       {showPermissionsModal && isAdmin && (
         <Modal title="Permisos y Seguridad" icon={<Shield className="w-5 h-5 text-amber-400" />} onClose={() => setShowPermissionsModal(false)}>
           <div className="bg-slate-900/90 border border-slate-800 rounded-xl p-4 space-y-3">
@@ -3111,7 +2924,7 @@ export default function App() {
               </label>
             </div>
           </div>
-          <form onSubmit={handleChangeAdminPin} className="bg-slate-900/90 border border-slate-800 rounded-xl p-4 space-y-3">
+          <form onSubmit={(event) => { event.preventDefault(); void handleChangeAdminPin(currentPinInput, newPinInput); }} className="bg-slate-900/90 border border-slate-800 rounded-xl p-4 space-y-3">
             <div className="text-sm font-semibold text-white">Cambiar PIN de administrador</div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <input type="password" value={currentPinInput} onChange={(e) => setCurrentPinInput(e.target.value)} placeholder="PIN actual" className="bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:border-amber-400" />
@@ -3119,41 +2932,6 @@ export default function App() {
             </div>
             <p className="text-[11px] text-slate-400">Cambiar el PIN cierra todas las sesiones de administrador abiertas.</p>
             <button type="submit" className="px-4 py-2 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-md">Actualizar PIN</button>
-          </form>
-        </Modal>
-      )}
-
-      {showDistributeModal && isAdmin && (
-        <Modal title="Reparto de Fondos" subtitle={`Distribución equitativa entre ${syndicate.members.length} socios`} icon={<DollarSign className="w-5 h-5 text-amber-400" />} onClose={() => setShowDistributeModal(false)}>
-          <form onSubmit={handleExecuteDistribution} className="space-y-4">
-            <div className="space-y-2">
-              <label className="text-xs font-medium text-slate-300">Selecciona qué deseas repartir:</label>
-              <div className="space-y-2">
-                {([
-                  { value: 'caja', title: `Opción B: Liquidar Toda la Caja (${money(totals.totalCaja)}) — Recomendada`, detail: `${money(perMember(totals.totalCaja))} por socio. Se liquida la caja en cervezas y la caja queda a cero.`, activeClass: 'bg-emerald-950/30 border-emerald-500' },
-                  { value: 'premios', title: `Opción A: Repartir Premios (${money(totals.totalPremios)})`, detail: `${money(perMember(totals.totalPremios))} por socio. Las aportaciones siguen en caja.`, activeClass: 'bg-amber-950/30 border-amber-500' },
-                  { value: 'custom', title: 'Cantidad Personalizada', detail: 'Importe total a repartir (no puede superar la caja).', activeClass: 'bg-blue-950/30 border-blue-500' },
-                ] as const).map((option) => (
-                  <label key={option.value} className={`flex items-start gap-3 p-3 rounded-xl border cursor-pointer ${distributeType === option.value ? option.activeClass : 'bg-slate-900 border-slate-800'}`}>
-                    <input type="radio" name="distType" checked={distributeType === option.value} onChange={() => setDistributeType(option.value)} className="mt-1" />
-                    <div>
-                      <div className="text-xs font-bold text-white">{option.title}</div>
-                      <div className="text-[11px] text-slate-400">{option.detail}</div>
-                      {option.value === 'custom' && distributeType === 'custom' && (
-                        <div className="mt-2 space-y-1">
-                          <input type="number" step="1" min="1" value={customDistributeAmount} onChange={(e) => setCustomDistributeAmount(Number(e.target.value))} className="w-full bg-slate-950 border border-slate-700 rounded-lg p-2 text-white text-xs" placeholder="Importe total a repartir" />
-                          <div className="text-[11px] text-slate-400">Equivale a <strong>{money(perMember(Number(customDistributeAmount) || 0))}</strong> por socio.</div>
-                        </div>
-                      )}
-                    </div>
-                  </label>
-                ))}
-              </div>
-            </div>
-            <div className="flex justify-end gap-3 pt-4 border-t border-slate-800">
-              <button type="button" onClick={() => setShowDistributeModal(false)} className="px-4 py-2 text-xs text-slate-300 bg-slate-900 hover:bg-slate-800 rounded-xl">Cancelar</button>
-              <button type="submit" className="px-5 py-2 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-md">Confirmar Reparto</button>
-            </div>
           </form>
         </Modal>
       )}
@@ -3458,49 +3236,6 @@ export default function App() {
           </Modal>
         );
       })()}
-
-      {showFixedQueryModal && isAdmin && (
-        <Modal title="Añadir consulta fija" subtitle="Solo el administrador puede crear nuevas opciones" icon={<Sparkles className="w-5 h-5 text-amber-400" />} onClose={() => setShowFixedQueryModal(false)}>
-          <form onSubmit={(event) => void handleAddFixedQuery(event)} className="space-y-4">
-            <label className="block space-y-1">
-              <span className="text-xs font-medium text-slate-300">Título del botón</span>
-              <input
-                required
-                maxLength={80}
-                value={fixedQueryForm.title}
-                onChange={(event) => setFixedQueryForm((prev) => ({ ...prev, title: event.target.value }))}
-                placeholder="Ej. Comunicado de cumpleaños"
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:border-amber-400"
-              />
-            </label>
-            <label className="block space-y-1">
-              <span className="text-xs font-medium text-slate-300">Descripción (opcional)</span>
-              <input
-                maxLength={120}
-                value={fixedQueryForm.description}
-                onChange={(event) => setFixedQueryForm((prev) => ({ ...prev, description: event.target.value }))}
-                placeholder="Qué hace esta opción"
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:border-amber-400"
-              />
-            </label>
-            <label className="block space-y-1">
-              <span className="text-xs font-medium text-slate-300">Texto que se mostrará y copiará</span>
-              <textarea
-                required
-                rows={5}
-                value={fixedQueryForm.result}
-                onChange={(event) => setFixedQueryForm((prev) => ({ ...prev, result: event.target.value }))}
-                placeholder="Escribe aquí el comunicado o información fija"
-                className="w-full bg-slate-950 border border-slate-700 rounded-xl px-3 py-2 text-sm text-white focus:border-amber-400"
-              />
-            </label>
-            <div className="flex justify-end gap-3 pt-4 border-t border-slate-800">
-              <button type="button" onClick={() => setShowFixedQueryModal(false)} className="px-4 py-2 text-xs text-slate-300 bg-slate-900 hover:bg-slate-800 rounded-xl">Cancelar</button>
-              <button type="submit" className="px-5 py-2 text-xs font-semibold text-slate-950 bg-amber-400 hover:bg-amber-300 rounded-xl shadow-md">Guardar opción fija</button>
-            </div>
-          </form>
-        </Modal>
-      )}
 
       {showStatsRangeModal && (
         <Modal
