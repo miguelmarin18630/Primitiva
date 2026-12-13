@@ -218,6 +218,10 @@ export default function App() {
   // ---------- Cálculos derivados ----------
   const totals = useMemo(() => computeTotals(syndicate), [syndicate]);
   const monthlyData = useMemo(() => computeMonthlyData(syndicate, totals), [syndicate, totals]);
+
+  // Christmas intro: stable references to avoid re-renders
+  const christmasMemberNames = useMemo(() => syndicate.members.map(m => m.name), [syndicate.members]);
+  const handleChristmasIntroComplete = useCallback(() => setShowChristmasIntro(false), []);
   const availableMonths = useMemo(() => {
     const keys = new Set<string>();
     syndicate.draws.forEach((d) => keys.add(d.date.slice(0, 7)));
@@ -2123,8 +2127,8 @@ export default function App() {
       {/* Christmas Intro */}
       {showChristmasIntro && (
         <ChristmasIntro
-          onComplete={() => setShowChristmasIntro(false)}
-          memberNames={syndicate.members.map(m => m.name)}
+          onComplete={handleChristmasIntroComplete}
+          memberNames={christmasMemberNames}
           duration={10000}
         />
       )}

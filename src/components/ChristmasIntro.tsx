@@ -27,10 +27,8 @@ export function ChristmasIntro({ onComplete, memberNames = [], duration = 4000 }
   const [snowflakes, setSnowflakes] = useState<Array<{ id: number; x: number; y: number; size: number; speed: number; delay: number }>>(() => []);
   const [particles, setParticles] = useState<Array<{ id: number; x: number; y: number; vx: number; vy: number; life: number; color: string }>>(() => []);
   const [fallingNames, setFallingNames] = useState<FallingName[]>([]);
-  const [allNamesFallen, setAllNamesFallen] = useState(false);
   const animationRef = useRef<number | null>(null);
   const startTimeRef = useRef<number>(Date.now());
-  const namesStartedRef = useRef(false);
 
   // Generar copos de nieve
   useEffect(() => {
@@ -45,7 +43,7 @@ export function ChristmasIntro({ onComplete, memberNames = [], duration = 4000 }
     setSnowflakes(flakes);
   }, []);
 
-  // Generar nombres que caen
+  // Generar nombres que caen - una sola vez, caen en max 10s
   useEffect(() => {
     if (memberNames.length === 0) return;
 
@@ -54,11 +52,13 @@ export function ChristmasIntro({ onComplete, memberNames = [], duration = 4000 }
       id: i,
       name,
       x: Math.random() * 70 + 15, // 15-85%
-      y: -20 - Math.random() * 30, // Start above screen
-      speed: Math.random() * 0.25 + 0.15, // 0.15-0.4
+      y: -20 - Math.random() * 30, // Start above screen (-20 to -50)
+      // Velocidad 0.2-0.35: recorre ~120vh en 5-10s (60fps = 60 frames/s)
+      // 120 / 0.2 = 600 frames = 10s | 120 / 0.35 = 343 frames = 5.7s
+      speed: Math.random() * 0.15 + 0.2, // 0.2-0.35 (max 10s caída)
       sway: (Math.random() - 0.5) * 0.5,
-      delay: Math.random() * 2,
-      rotation: (Math.random() - 0.5) * 30, // -15 to 15 deg
+      delay: Math.random() * 2, // Escalonado 0-2s
+      rotation: (Math.random() - 0.5) * 30, // -15 a 15 deg
       fontSize: Math.random() * 6 + 14, // 14-20px
       opacity: 1,
       color: colors[i % colors.length],
@@ -103,34 +103,23 @@ export function ChristmasIntro({ onComplete, memberNames = [], duration = 4000 }
           .filter(p => p.life > 0 && p.x > -10 && p.x < 110 && p.y > -10 && p.y < 110);
       });
 
-      // Animar nombres que caen
-      setFallingNames(prev => {
-        let anyNotFallen = false;
-        const updated = prev.map(name => {
-          if (name.fallen) return name;
+      // Animar nombres que caen - caen una vez, sin bucle
+      setFallingNames(prev => prev.map(name => {
+        const newY = name.y + name.speed;
+        const newX = name.x + Math.sin((now + name.id * 1000) / 1000) * name.sway * 0.02;
 
-          const newY = name.y + name.speed;
-          const newX = name.x + Math.sin((now + name.id * 1000) / 1000) * name.sway * 0.02;
-
-          if (newY > 110) {
-            return { ...name, y: newY, fallen: true };
-          }
-
-          anyNotFallen = true;
-          return {
-            ...name,
-            y: newY,
-            x: newX,
-            rotation: name.rotation + Math.sin(now / 2000) * 0.5
-          };
-        });
-
-        if (!anyNotFallen && prev.length > 0) {
-          setAllNamesFallen(true);
+        // Si ya pasó la pantalla, lo mantenemos fuera (no rebota ni se repite)
+        if (newY > 115) {
+          return { ...name, y: newY };
         }
 
-        return updated;
-      });
+        return {
+          ...name,
+          y: newY,
+          x: newX,
+          rotation: name.rotation + Math.sin(now / 2000) * 0.5
+        };
+      }));
 
       animationRef.current = requestAnimationFrame(animate);
     };
@@ -143,7 +132,6 @@ export function ChristmasIntro({ onComplete, memberNames = [], duration = 4000 }
   useEffect(() => {
     const timer1 = setTimeout(() => {
       setPhase('reveal');
-      namesStartedRef.current = true;
     }, 800);
 
     // Completar a los 8 segundos exactos (800ms loading + 7100ms reveal)
