@@ -2263,8 +2263,6 @@ export default function App() {
               >
                 {screen.icon}
                 {screen.label}
-                {screen.id === 'tickets' ? ` (${syndicate.draws.length})` : ''}
-                {screen.id === 'fees' && syndicate.members.length > paidThisMonth.size ? ` (${syndicate.members.length - paidThisMonth.size})` : ''}
               </button>
             ))}
           </div>
@@ -2292,14 +2290,6 @@ export default function App() {
                   {screen.icon}
                   <span className="truncate sm:hidden">{screen.short}</span>
                   <span className="hidden sm:inline">{screen.label}</span>
-                  {screen.id === 'tickets' && (
-                    <span className="text-[11px] font-mono opacity-80">({syndicate.draws.length})</span>
-                  )}
-                  {pendingCount > 0 && (
-                    <span className="text-[10px] px-1 rounded bg-rose-500/20 text-rose-300 font-bold">
-                      {pendingCount}
-                    </span>
-                  )}
                 </button>
               );
             })}
