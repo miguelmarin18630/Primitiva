@@ -1,17 +1,36 @@
 import { useState, useEffect, useRef } from 'react';
-import { Sparkles, Snowflake, TreePine, Star, Music, Zap } from 'lucide-react';
+import { Sparkles, Snowflake, TreePine, Star, Music, Zap, User } from 'lucide-react';
 
 interface ChristmasIntroProps {
   onComplete: () => void;
+  memberNames?: string[];
   duration?: number;
 }
 
-export function ChristmasIntro({ onComplete, duration = 4000 }: ChristmasIntroProps) {
+interface FallingName {
+  id: number;
+  name: string;
+  x: number;
+  y: number;
+  speed: number;
+  sway: number;
+  delay: number;
+  rotation: number;
+  fontSize: number;
+  opacity: number;
+  color: string;
+  fallen: boolean;
+}
+
+export function ChristmasIntro({ onComplete, memberNames = [], duration = 4000 }: ChristmasIntroProps) {
   const [phase, setPhase] = useState<'loading' | 'reveal' | 'idle'>(() => 'loading');
   const [snowflakes, setSnowflakes] = useState<Array<{ id: number; x: number; y: number; size: number; speed: number; delay: number }>>(() => []);
   const [particles, setParticles] = useState<Array<{ id: number; x: number; y: number; vx: number; vy: number; life: number; color: string }>>(() => []);
+  const [fallingNames, setFallingNames] = useState<FallingName[]>([]);
+  const [allNamesFallen, setAllNamesFallen] = useState(false);
   const animationRef = useRef<number | null>(null);
   const startTimeRef = useRef<number>(Date.now());
+  const namesStartedRef = useRef(false);
 
   // Generar copos de nieve
   useEffect(() => {
@@ -26,7 +45,29 @@ export function ChristmasIntro({ onComplete, duration = 4000 }: ChristmasIntroPr
     setSnowflakes(flakes);
   }, []);
 
-  // Animación de partículas mágicas
+  // Generar nombres que caen
+  useEffect(() => {
+    if (memberNames.length === 0) return;
+
+    const colors = ['#fbbf24', '#f87171', '#60a5fa', '#a78bfa', '#34d399', '#fb923c', '#fff'];
+    const names = memberNames.map((name, i) => ({
+      id: i,
+      name,
+      x: Math.random() * 70 + 15, // 15-85%
+      y: -20 - Math.random() * 30, // Start above screen
+      speed: Math.random() * 0.25 + 0.15, // 0.15-0.4
+      sway: (Math.random() - 0.5) * 0.5,
+      delay: Math.random() * 2,
+      rotation: (Math.random() - 0.5) * 30, // -15 to 15 deg
+      fontSize: Math.random() * 6 + 14, // 14-20px
+      opacity: 1,
+      color: colors[i % colors.length],
+      fallen: false,
+    }));
+    setFallingNames(names);
+  }, [memberNames]);
+
+  // Animación de partículas mágicas + nombres que caen
   useEffect(() => {
     const animate = () => {
       const now = Date.now();
@@ -62,6 +103,35 @@ export function ChristmasIntro({ onComplete, duration = 4000 }: ChristmasIntroPr
           .filter(p => p.life > 0 && p.x > -10 && p.x < 110 && p.y > -10 && p.y < 110);
       });
 
+      // Animar nombres que caen
+      setFallingNames(prev => {
+        let anyNotFallen = false;
+        const updated = prev.map(name => {
+          if (name.fallen) return name;
+
+          const newY = name.y + name.speed;
+          const newX = name.x + Math.sin((now + name.id * 1000) / 1000) * name.sway * 0.02;
+
+          if (newY > 110) {
+            return { ...name, y: newY, fallen: true };
+          }
+
+          anyNotFallen = true;
+          return {
+            ...name,
+            y: newY,
+            x: newX,
+            rotation: name.rotation + Math.sin(now / 2000) * 0.5
+          };
+        });
+
+        if (!anyNotFallen && prev.length > 0) {
+          setAllNamesFallen(true);
+        }
+
+        return updated;
+      });
+
       animationRef.current = requestAnimationFrame(animate);
     };
 
@@ -69,13 +139,35 @@ export function ChristmasIntro({ onComplete, duration = 4000 }: ChristmasIntroPr
     return () => cancelAnimationFrame(animationRef.current!);
   }, [phase]);
 
-  // Secuencia de fases
+  // Iniciar fase reveal y controlar finalización
   useEffect(() => {
-    const timer1 = setTimeout(() => setPhase('reveal'), 800);
-    const timer2 = setTimeout(() => setPhase('idle'), duration);
-    const timer3 = setTimeout(() => onComplete(), duration + 500);
-    return () => { clearTimeout(timer1); clearTimeout(timer2); clearTimeout(timer3); };
-  }, [onComplete, duration]);
+    const timer1 = setTimeout(() => {
+      setPhase('reveal');
+      namesStartedRef.current = true;
+    }, 800);
+
+    // Comprobar si todos los nombres han caído
+    const checkCompletion = setInterval(() => {
+      if (allNamesFallen && namesStartedRef.current) {
+        clearInterval(checkCompletion);
+        setPhase('idle');
+        setTimeout(() => onComplete(), 500);
+      }
+    }, 100);
+
+    // Fallback: duración máxima
+    const timer2 = setTimeout(() => {
+      clearInterval(checkCompletion);
+      setPhase('idle');
+      setTimeout(() => onComplete(), 500);
+    }, Math.max(duration, 8000));
+
+    return () => {
+      clearTimeout(timer1);
+      clearTimeout(timer2);
+      clearInterval(checkCompletion);
+    };
+  }, [onComplete, duration, allNamesFallen]);
 
   const messages = [
     '🎄 Preparando la peña para Navidad...',
@@ -186,6 +278,29 @@ export function ChristmasIntro({ onComplete, duration = 4000 }: ChristmasIntroPr
           }}
         >
           <Snowflake className="w-full h-full" />
+        </div>
+      ))}
+
+      {/* Nombres que caen */}
+      {fallingNames.map(name => (
+        <div
+          key={name.id}
+          className="fixed pointer-events-none select-none"
+          style={{
+            left: `${name.x}%`,
+            top: `${name.y}%`,
+            fontSize: `${name.fontSize}px`,
+            fontWeight: '700',
+            color: name.color,
+            opacity: name.opacity,
+            transform: `rotate(${name.rotation}deg)`,
+            textShadow: '0 2px 8px rgba(0,0,0,0.4), 0 0 10px currentColor',
+            whiteSpace: 'nowrap',
+            zIndex: 20,
+            transition: 'opacity 0.3s',
+          }}
+        >
+          {name.name}
         </div>
       ))}
 

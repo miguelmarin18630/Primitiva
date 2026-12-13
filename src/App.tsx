@@ -2122,7 +2122,11 @@ export default function App() {
 
       {/* Christmas Intro */}
       {showChristmasIntro && (
-        <ChristmasIntro onComplete={() => setShowChristmasIntro(false)} duration={4500} />
+        <ChristmasIntro
+          onComplete={() => setShowChristmasIntro(false)}
+          memberNames={syndicate.members.map(m => m.name)}
+          duration={8000}
+        />
       )}
 
       {/* ---------- CABECERA FIJA ---------- */}
