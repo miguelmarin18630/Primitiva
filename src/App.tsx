@@ -330,23 +330,34 @@ export default function App() {
     [syndicate.draws],
   );
 
-  /** Aviso en pantalla para todos los jugadores cuando aparece un boleto nuevo. */
+  /** Aviso en pantalla para todos los jugadores cuando aparece un boleto nuevo.
+   * Solo muestra la primera vez que entra cada socio después de añadir un boleto.
+   * Usa sessionStorage para recordar el último sorteo visto en esta sesión. */
   useEffect(() => {
     const ids = new Set(syndicate.draws.map((draw) => draw.id));
     if (knownDrawIdsRef.current === null) {
       knownDrawIdsRef.current = ids;
+      // Al iniciar, leer del sessionStorage el último índice visto
+      try {
+        const seen = sessionStorage.getItem('lastSeenDrawIndex');
+        if (seen) knownDrawIdsRef.current = new Set(syndicate.draws.filter(d => d.index <= Number(seen)).map(d => d.id));
+      } catch {}
       return;
     }
     const fresh = syndicate.draws.filter((draw) => !knownDrawIdsRef.current!.has(draw.id));
     knownDrawIdsRef.current = ids;
     if (fresh.length === 0) return;
     const latest = [...fresh].sort((a, b) => b.index - a.index)[0];
+    // Solo avisar si el sorteo es más nuevo que el último visto en esta sesión
+    const lastSeen = Number(sessionStorage.getItem('lastSeenDrawIndex') ?? '0');
+    if (latest.index <= lastSeen) return;
     setNewDrawAlert(latest);
     showToast(
       'info',
       `Nuevo boleto de la peña: sorteo #${latest.index} (${latest.displayDate}) por ${money(latest.betCost)}.`,
       'Aviso para los jugadores',
     );
+    sessionStorage.setItem('lastSeenDrawIndex', String(latest.index));
   }, [syndicate.draws, showToast]);
 
   const perMember = useCallback((amount: number) => roundMoney(amount / memberCount), [memberCount]);
