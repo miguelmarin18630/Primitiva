@@ -51,19 +51,6 @@ export function ChristmasSnowfall({ enabled = true, intensity = 'medium' }: Chri
     return () => cancelAnimationFrame(animationRef.current!);
   }, [enabled]);
 
-  // Inyectar keyframes de caída de nieve
-  useEffect(() => {
-    const style = document.createElement('style');
-    style.textContent = `
-      @keyframes snow-fall {
-        0% { transform: translateY(-20px) rotate(0deg); opacity: 1; }
-        100% { transform: translateY(120vh) rotate(360deg); opacity: 0; }
-      }
-    `;
-    document.head.appendChild(style);
-    return () => { document.head.removeChild(style); };
-  }, []);
-
   if (!enabled || flakes.length === 0) return null;
 
   return (
