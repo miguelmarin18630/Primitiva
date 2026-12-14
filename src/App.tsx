@@ -36,6 +36,8 @@ import { CombinationComparison, Modal, StatCard, ToastStack, type Toast } from '
 import { PwaInstallPrompt } from './components/PwaInstallPrompt';
 import { DrawCard } from './components/DrawCard';
 import { PrizeCelebrationModal } from './components/PrizeCelebrationModal';
+import { ChristmasIntro } from './components/ChristmasIntro';
+import { ChristmasSnowfall } from './components/ChristmasSnowfall';
 
 export type Tab = 'resumen' | 'cuotas' | 'socios' | 'sorteos' | 'meses' | 'reparto' | 'ai';
 export type BetStrategy = 'reduced' | 'gauss' | 'balanced' | 'highlow' | 'hot' | 'cold' | 'antidates';
@@ -142,6 +144,7 @@ export default function App() {
   const [newDrawAlert, setNewDrawAlert] = useState<DrawRecord | null>(null);
   const [highlightedDrawId, setHighlightedDrawId] = useState<string | null>(null);
   const [celebrationDraw, setCelebrationDraw] = useState<DrawRecord | null>(null);
+  const [showChristmasIntro, setShowChristmasIntro] = useState(true);
   const [clockTick, setClockTick] = useState(0);
   const knownDrawIdsRef = useRef<Set<string> | null>(null);
   const celebratedDrawIdRef = useRef<string | null>(null);
@@ -200,6 +203,8 @@ export default function App() {
 
   // ---------- Cálculos derivados ----------
   const totals = useMemo(() => computeTotals(syndicate), [syndicate]);
+  const introMemberNames = useMemo(() => syndicate.members.map((m) => m.name), [syndicate.members]);
+  const handleChristmasIntroComplete = useCallback(() => setShowChristmasIntro(false), []);
   const monthlyData = useMemo(() => computeMonthlyData(syndicate, totals), [syndicate, totals]);
   const availableMonths = useMemo(() => {
     const keys = new Set<string>();
@@ -349,7 +354,7 @@ export default function App() {
 
   /** Celebración festiva única por sorteo premiado: sólo se marca como vista cuando el socio la cierra o interactúa con ella. */
   useEffect(() => {
-    if (!hasSyncedFromServer) return;
+    if (!hasSyncedFromServer || showChristmasIntro) return;
     const latestWinning = celebratedCandidateDraws[0];
     if (!latestWinning) return;
     if (celebratedDrawIdRef.current === latestWinning.id) return;
@@ -381,7 +386,7 @@ export default function App() {
     } else {
       celebratedDrawIdRef.current = latestWinning.id;
     }
-  }, [hasSyncedFromServer, celebratedCandidateDraws, officialDraws, markCelebrationSeen]);
+  }, [hasSyncedFromServer, showChristmasIntro, celebratedCandidateDraws, officialDraws, markCelebrationSeen]);
 
   /** Aviso en pantalla para todos los jugadores cuando aparece un boleto nuevo. */
   useEffect(() => {
@@ -2256,6 +2261,10 @@ export default function App() {
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip bg-slate-900 text-slate-100 flex flex-col font-sans">
+      {showChristmasIntro && (
+        <ChristmasIntro memberNames={introMemberNames} onComplete={handleChristmasIntroComplete} />
+      )}
+      <ChristmasSnowfall enabled={!showChristmasIntro} intensity="light" />
       <input type="file" ref={fileInputRef} accept="image/*" className="hidden" onChange={handleFileInputChange} />
       <input type="file" ref={importInputRef} accept="application/json" className="hidden" onChange={handleImportData} />
 

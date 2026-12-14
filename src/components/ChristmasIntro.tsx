@@ -29,6 +29,20 @@ export function ChristmasIntro({ onComplete, memberNames = [], duration = 4000 }
   const [fallingNames, setFallingNames] = useState<FallingName[]>([]);
   const animationRef = useRef<number | null>(null);
   const startTimeRef = useRef<number>(Date.now());
+  const onCompleteRef = useRef(onComplete);
+  const completedRef = useRef(false);
+  const initializedNamesRef = useRef(false);
+
+  useEffect(() => {
+    onCompleteRef.current = onComplete;
+  }, [onComplete]);
+
+  const finishIntro = () => {
+    if (completedRef.current) return;
+    completedRef.current = true;
+    setPhase('idle');
+    onCompleteRef.current();
+  };
 
   // Generar copos de nieve
   useEffect(() => {
@@ -45,7 +59,8 @@ export function ChristmasIntro({ onComplete, memberNames = [], duration = 4000 }
 
   // Generar nombres que caen - una sola vez, caen en max 10s
   useEffect(() => {
-    if (memberNames.length === 0) return;
+    if (initializedNamesRef.current || memberNames.length === 0) return;
+    initializedNamesRef.current = true;
 
     const colors = ['#fbbf24', '#f87171', '#60a5fa', '#a78bfa', '#34d399', '#fb923c', '#fff'];
     const names = memberNames.map((name, i) => ({
@@ -130,21 +145,22 @@ export function ChristmasIntro({ onComplete, memberNames = [], duration = 4000 }
 
   // Iniciar fase reveal y controlar finalización - duración fija de 8 segundos total
   useEffect(() => {
+    let innerTimer: ReturnType<typeof setTimeout> | undefined;
     const timer1 = setTimeout(() => {
       setPhase('reveal');
     }, 800);
 
     // Completar a los 8 segundos exactos (800ms loading + 7100ms reveal)
     const timer2 = setTimeout(() => {
-      setPhase('idle');
-      setTimeout(() => onComplete(), 100);
+      innerTimer = setTimeout(() => finishIntro(), 100);
     }, 7900);
 
     return () => {
       clearTimeout(timer1);
       clearTimeout(timer2);
+      if (innerTimer) clearTimeout(innerTimer);
     };
-  }, [onComplete]);
+  }, []);
 
   const messages = [
     '🎄 Preparando la peña para Navidad...',
@@ -184,7 +200,7 @@ export function ChristmasIntro({ onComplete, memberNames = [], duration = 4000 }
 
   if (phase === 'loading') {
     return (
-      <div className="fixed inset-0 z-50 bg-slate-950 flex items-center justify-center overflow-hidden">
+      <div className="fixed inset-0 z-[70] bg-slate-950 flex items-center justify-center overflow-hidden">
         <div className="absolute inset-0 bg-gradient-to-br from-emerald-950/30 via-slate-950 to-amber-950/30" />
 
         {/* Copos de nieve iniciales */}
@@ -237,7 +253,7 @@ export function ChristmasIntro({ onComplete, memberNames = [], duration = 4000 }
   }
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950 flex items-center justify-center overflow-hidden pointer-events-none">
+    <div className="fixed inset-0 z-[70] bg-slate-950 flex items-center justify-center overflow-hidden pointer-events-none">
       <div className="absolute inset-0 bg-gradient-to-br from-emerald-950/30 via-slate-950 to-amber-950/30" />
 
       {/* Copos de nieve continuos */}
@@ -313,6 +329,15 @@ export function ChristmasIntro({ onComplete, memberNames = [], duration = 4000 }
         </h1>
         <p className="text-lg text-slate-300 font-medium animate-pulse-gentle">¡Felices fiestas de la peña! 🎄</p>
         <p className="text-sm text-slate-500">Sorteos, cuotas y reparto navideño listos</p>
+        <div className="pt-2 pointer-events-auto">
+          <button
+            type="button"
+            onClick={finishIntro}
+            className="px-4 py-1.5 text-xs font-semibold text-amber-200/90 hover:text-white bg-slate-900/80 hover:bg-slate-800 border border-amber-400/30 rounded-xl transition-colors"
+          >
+            Entrar ahora ›
+          </button>
+        </div>
       </div>
     </div>
   );
