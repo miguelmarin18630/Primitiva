@@ -2278,11 +2278,13 @@ export default function App() {
                   <span className="hidden sm:inline text-xs text-slate-400">Control Oficial de Lotería Primitiva</span>
                   <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-400 font-medium">
                     <span
-                      className={`w-1.5 h-1.5 rounded-full shrink-0 sm:hidden ${serverError ? 'bg-rose-400' : isSyncing ? 'bg-amber-400 animate-ping' : 'bg-emerald-400'}`}
-                      title={serverError ? 'Sin conexión' : isSyncing ? 'Sincronizando...' : 'En vivo'}
+                      className={`w-1.5 h-1.5 rounded-full shrink-0 sm:hidden ${serverError ? 'bg-rose-400' : isSyncing || !hasSyncedFromServer ? 'bg-amber-400 animate-ping' : 'bg-emerald-400'}`}
+                      title={serverError ? 'Sin conexión' : isSyncing || !hasSyncedFromServer ? 'Sincronizando...' : 'En vivo'}
                     />
                     <span className="sm:px-2 sm:py-0.5 sm:rounded sm:bg-emerald-500/10 sm:border sm:border-emerald-500/30">
-                      {paidThisMonth.size}/{syndicate.members.length} pagados · {monthNameFromKey(activeMonth)}
+                      {!hasSyncedFromServer && !serverError
+                        ? 'Sincronizando cifras...'
+                        : `${paidThisMonth.size}/${syndicate.members.length} pagados · ${monthNameFromKey(activeMonth)}`}
                     </span>
                   </span>
                 </div>
@@ -2295,8 +2297,8 @@ export default function App() {
                 className="hidden md:flex items-center gap-1.5 px-2.5 py-1 text-[11px] rounded-lg bg-slate-900 border border-slate-800 text-slate-400 shrink-0"
                 title={serverError ? 'El servidor no responde: se muestran los datos guardados localmente' : `Sincronizado. Última actualización: ${lastSyncTime || 'Conectado'}`}
               >
-                <span className={`w-2 h-2 rounded-full ${serverError ? 'bg-rose-400' : isSyncing ? 'bg-amber-400 animate-ping' : 'bg-emerald-400 animate-pulse'}`} />
-                <span>{serverError ? 'Sin conexión' : isSyncing ? 'Sincronizando...' : 'En vivo'}</span>
+                <span className={`w-2 h-2 rounded-full ${serverError ? 'bg-rose-400' : isSyncing || !hasSyncedFromServer ? 'bg-amber-400 animate-ping' : 'bg-emerald-400 animate-pulse'}`} />
+                <span>{serverError ? 'Sin conexión' : isSyncing || !hasSyncedFromServer ? 'Sincronizando...' : 'En vivo'}</span>
               </div>
 
               <button
@@ -2546,6 +2548,16 @@ export default function App() {
       )}
 
       <main className="flex-1 max-w-7xl w-full min-w-0 mx-auto py-4 sm:py-6 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))] sm:pl-[max(1.5rem,env(safe-area-inset-left))] sm:pr-[max(1.5rem,env(safe-area-inset-right))] space-y-6 sm:space-y-8 overflow-x-clip">
+        {!hasSyncedFromServer && !serverError ? (
+          <div className="bg-slate-950/80 border border-slate-800 rounded-2xl p-8 sm:p-12 flex flex-col items-center justify-center text-center gap-3 shadow-xl">
+            <RefreshCw className="w-7 h-7 text-amber-400 animate-spin" />
+            <div className="text-base font-bold text-white">Cargando datos actualizados de la peña…</div>
+            <p className="text-xs text-slate-400 max-w-sm">
+              Sincronizando la caja disponible, cuotas y sorteos con el servidor para mostrar siempre las cifras exactas.
+            </p>
+          </div>
+        ) : (
+        <>
         {!auth && (
           <div className="bg-emerald-950/40 border border-emerald-500/30 rounded-xl px-3.5 sm:px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-emerald-200">
             <div className="flex items-start sm:items-center gap-2.5 min-w-0 flex-1">
@@ -3347,6 +3359,8 @@ export default function App() {
               </div>
             )}
           </div>
+        )}
+        </>
         )}
       </main>
 

@@ -3,7 +3,19 @@ import { apiFetch, AuthError, type Auth } from '../lib/api';
 import { normalizeSyndicate } from '../lib/finance';
 import { createInitialSyndicateData, type SyndicateData } from '../data/initialSyndicateData';
 
-const STORAGE_KEY = 'penya_teme_parki_state_v3';
+const LEGACY_STORAGE_KEY = 'penya_teme_parki_state_v3';
+const STORAGE_KEY = 'penya_teme_parki_state_v4';
+const INITIAL_FETCH_TIMEOUT_MS = 4000;
+
+/** Elimina fotos inline base64 sólo en la copia de respaldo localStorage para no exceder la cuota (~5 MB). */
+function stripInlineImagesForCache(data: SyndicateData): SyndicateData {
+  return {
+    ...data,
+    draws: data.draws.map((draw) =>
+      draw.ticketImage?.startsWith('data:') ? { ...draw, ticketImage: undefined } : draw,
+    ),
+  };
+}
 
 export interface Permissions {
   sociosCanAddBets: boolean;
@@ -25,6 +37,7 @@ interface Options {
 export function useSyncedSyndicate({ getAuth, onAuthError }: Options) {
   const [syndicate, setSyndicate] = useState<SyndicateData>(() => {
     try {
+      localStorage.removeItem(LEGACY_STORAGE_KEY);
       const saved = localStorage.getItem(STORAGE_KEY);
       return saved ? normalizeSyndicate(JSON.parse(saved)) : createInitialSyndicateData();
     } catch {
@@ -51,12 +64,13 @@ export function useSyncedSyndicate({ getAuth, onAuthError }: Options) {
   }, []);
 
   useEffect(() => {
+    if (!hasSyncedFromServer && !dirtyRef.current) return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(syndicate));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(stripInlineImagesForCache(syndicate)));
     } catch {
-      // Almacenamiento lleno (fotos en base64): el servidor sigue siendo la fuente de verdad.
+      // Almacenamiento lleno o bloqueado: el servidor sigue siendo la fuente de verdad.
     }
-  }, [syndicate]);
+  }, [syndicate, hasSyncedFromServer]);
 
   const markSynced = useCallback(() => {
     if (!mountedRef.current) return;
@@ -64,8 +78,10 @@ export function useSyncedSyndicate({ getAuth, onAuthError }: Options) {
   }, []);
 
   const refresh = useCallback(async () => {
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), INITIAL_FETCH_TIMEOUT_MS);
     try {
-      const response = await apiFetch('/api/syndicate');
+      const response = await apiFetch('/api/syndicate', { signal: controller.signal });
       const data = await response.json();
       if (data.permissions && typeof data.permissions.sociosCanAddBets === 'boolean') {
         setPermissions({ sociosCanAddBets: data.permissions.sociosCanAddBets });
@@ -84,6 +100,8 @@ export function useSyncedSyndicate({ getAuth, onAuthError }: Options) {
       if (mountedRef.current) {
         setServerError(true);
       }
+    } finally {
+      window.clearTimeout(timeoutId);
     }
   }, [markSynced]);
 
