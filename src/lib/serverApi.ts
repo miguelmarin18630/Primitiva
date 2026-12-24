@@ -4,8 +4,18 @@
  * despliegue en la nube y el arranque en casa no pueden divergir.
  */
 
-import { createInitialSyndicateData, type SyndicateData, type WinningCombination } from '../data/initialSyndicateData.ts';
-import { applyAutomaticDrawPrize, normalizeSyndicate } from './finance.ts';
+import { createInitialSyndicateData, type DrawRecord, type SyndicateData, type WinningCombination } from '../data/initialSyndicateData.ts';
+import {
+  applyAutomaticDrawPrize,
+  betLinesCost,
+  drawBetLines,
+  formatDateShort,
+  nextDrawIndex,
+  normalizeBetLines,
+  normalizeCombination,
+  normalizeSyndicate,
+  weekdayFromDate,
+} from './finance.ts';
 import {
   dueDrawsWithoutOfficial,
   fetchOfficialHistoryLastYear,
@@ -299,6 +309,123 @@ function asObject(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const SAFE_IMAGE_DATA_URL_RE = /^data:image\/(?:jpeg|jpg|png|webp|gif|heic|heif);base64,[A-Za-z0-9+/=\s]+$/i;
+const MAX_TICKET_IMAGE_CHARS = 10_000_000;
+const SAFE_DRAW_ID_RE = /^[a-zA-Z0-9_-]{3,80}$/;
+
+function isValidIsoDate(value: unknown): value is string {
+  if (typeof value !== 'string' || !ISO_DATE_RE.test(value)) return false;
+  const parsed = new Date(`${value}T12:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+}
+
+function sanitizeTicketImage(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > MAX_TICKET_IMAGE_CHARS) return undefined;
+  return SAFE_IMAGE_DATA_URL_RE.test(trimmed) ? trimmed : undefined;
+}
+
+function drawLinesSignature(draw: DrawRecord): string {
+  return drawBetLines(draw).map((line) => line.numbers.join(',')).join('|');
+}
+
+function stripTicketImageForResponse(draw: DrawRecord): Omit<DrawRecord, 'ticketImage'> & { hasTicketImage: boolean } {
+  const { ticketImage, ...rest } = draw;
+  return { ...rest, hasTicketImage: Boolean(ticketImage) };
+}
+
+function mergeDrawsById(
+  serverDraws: DrawRecord[],
+  incomingDraws: DrawRecord[],
+  options: { role: Role; deletedIds: Set<string> },
+): DrawRecord[] {
+  const serverById = new Map(serverDraws.map((draw) => [draw.id, draw]));
+  const merged = new Map<string, DrawRecord>();
+
+  // Conserva todos los sorteos existentes en servidor salvo los eliminados explícitamente.
+  for (const draw of serverDraws) {
+    if (!options.deletedIds.has(draw.id)) {
+      merged.set(draw.id, draw);
+    }
+  }
+
+  const runningDraws = () => [...merged.values()];
+
+  for (const draw of incomingDraws) {
+    if (options.deletedIds.has(draw.id)) continue;
+    const original = serverById.get(draw.id);
+    if (original) {
+      const preservedImage = draw.ticketImage || original.ticketImage;
+      if (options.role === 'socio') {
+        merged.set(draw.id, {
+          ...draw,
+          index: original.index,
+          createdBy: original.createdBy,
+          officialCombination: original.officialCombination,
+          ticketImage: preservedImage,
+          status: original.officialCombination ? 'jugado' : 'pendiente',
+        });
+      } else {
+        merged.set(draw.id, {
+          ...draw,
+          ticketImage: preservedImage,
+        });
+      }
+    } else {
+      const assignedIndex = nextDrawIndex(runningDraws());
+      merged.set(draw.id, {
+        ...draw,
+        index: options.role === 'socio' ? assignedIndex : (merged.size > 0 && runningDraws().some((d) => d.index === draw.index) ? assignedIndex : draw.index),
+        createdBy: options.role === 'socio' ? 'socio' : (draw.createdBy ?? 'admin'),
+        ticketImage: sanitizeTicketImage(draw.ticketImage),
+      });
+    }
+  }
+
+  return [...merged.values()];
+}
+
+async function refreshOfficialResultsAfterSave(
+  env: ApiEnvironment,
+  snapshot: SyndicateData,
+  lastResultsRefreshAt?: number,
+): Promise<DrawRecord[]> {
+  if (!hasDueDrawsWithoutOfficial(snapshot)) return snapshot.draws;
+  if (Date.now() - (lastResultsRefreshAt ?? 0) < AUTO_REFRESH_COOLDOWN_MS) return snapshot.draws;
+  try {
+    const refreshed = await refreshOfficialResults(snapshot);
+    const updatedOfficialById = new Map<string, WinningCombination>();
+    if (refreshed.updated > 0) {
+      for (const draw of refreshed.syndicate.draws) {
+        if (draw.officialCombination) {
+          updatedOfficialById.set(draw.id, draw.officialCombination);
+        }
+      }
+    }
+    const latest = await env.readStore();
+    latest.lastResultsRefreshAt = Date.now();
+    if (updatedOfficialById.size > 0) {
+      const nextDraws = latest.syndicate.draws.map((draw) => {
+        if (draw.officialCombination) return draw;
+        const official = updatedOfficialById.get(draw.id);
+        if (!official) return draw;
+        return applyAutomaticDrawPrize({ ...draw, officialCombination: official, status: 'jugado' }, true);
+      });
+      latest.syndicate = { ...latest.syndicate, draws: nextDraws };
+      if (!hasDueDrawsWithoutOfficial(latest.syndicate)) {
+        latest.lastResultsRefresh = madridDateTime().dateKey;
+      }
+    }
+    await env.writeStore(latest);
+    return latest.syndicate.draws;
+  } catch (error) {
+    console.error('No se pudieron comprobar resultados oficiales tras guardar:', error);
+    return snapshot.draws;
+  }
+}
+
 async function authenticate(req: ApiRequest, env: ApiEnvironment): Promise<AuthResult> {
   const store = await env.readStore();
   const header = req.authorization || '';
@@ -569,50 +696,128 @@ export async function handleApiRequest(req: ApiRequest, env: ApiEnvironment): Pr
   if ('response' in auth) return auth.response;
   const { payload, store } = auth;
 
+  if (method === 'POST' && path === '/api/draws') {
+    if (payload.role === 'socio' && !store.permissions.sociosCanAddBets) {
+      return { status: 403, body: { error: 'El administrador no ha habilitado el permiso para añadir apuestas.' } };
+    }
+    const rawDraw = asObject(body.draw);
+    if (!isValidIsoDate(rawDraw.date)) {
+      return { status: 400, body: { error: 'La fecha del sorteo no es válida.' } };
+    }
+    const parsedLines = normalizeBetLines(rawDraw.lines);
+    if (!parsedLines || parsedLines.length === 0 || parsedLines.length > 12) {
+      return { status: 400, body: { error: 'El boleto debe incluir entre 1 y 12 apuestas válidas de 6 números (1-49).' } };
+    }
+
+    const rawImage = rawDraw.ticketImage;
+    const cleanImage = sanitizeTicketImage(rawImage);
+    if (typeof rawImage === 'string' && rawImage.trim() && !cleanImage) {
+      return { status: 400, body: { error: 'La foto del boleto no es válida o supera el tamaño permitido.' } };
+    }
+
+    const rawWinning = normalizeCombination(rawDraw.winningCombination, true);
+    const jokerPlayed = rawDraw.jokerPlayed === true && typeof rawWinning?.joker === 'string' && /^\d{7}$/.test(rawWinning.joker);
+    const reintegro = parsedLines[0].reintegro ?? rawWinning?.reintegro ?? 0;
+
+    const candidateDraw: DrawRecord = {
+      id: typeof rawDraw.id === 'string' && SAFE_DRAW_ID_RE.test(rawDraw.id) && !store.syndicate.draws.some((d) => d.id === rawDraw.id)
+        ? rawDraw.id
+        : `d_${Date.now()}_${randomHex().slice(0, 6)}`,
+      index: nextDrawIndex(store.syndicate.draws),
+      date: rawDraw.date,
+      displayDate: formatDateShort(rawDraw.date),
+      dayOfWeek: weekdayFromDate(rawDraw.date),
+      betCost: betLinesCost(parsedLines),
+      prizeWon: 0,
+      lines: parsedLines,
+      winningCombination: {
+        numbers: parsedLines[0].numbers,
+        complementario: 0,
+        reintegro,
+        joker: jokerPlayed ? rawWinning?.joker : undefined,
+      },
+      jokerPlayed,
+      createdBy: payload.role === 'admin' ? 'admin' : 'socio',
+      ticketImage: cleanImage,
+      status: 'pendiente',
+    };
+
+    const incomingSig = drawLinesSignature(candidateDraw);
+    const existingDuplicate = store.syndicate.draws.find(
+      (draw) => draw.date === candidateDraw.date && drawLinesSignature(draw) === incomingSig,
+    );
+    if (existingDuplicate) {
+      return {
+        status: 200,
+        body: {
+          success: true,
+          duplicate: true,
+          draw: stripTicketImageForResponse(existingDuplicate),
+          totalDraws: store.syndicate.draws.length,
+        },
+      };
+    }
+
+    store.syndicate = normalizeSyndicate({
+      ...store.syndicate,
+      draws: [...store.syndicate.draws, candidateDraw],
+    });
+    // Persistir inmediatamente antes de cualquier consulta externa de resultados oficiales.
+    await env.writeStore(store);
+
+    const finalDraws = await refreshOfficialResultsAfterSave(env, store.syndicate, store.lastResultsRefreshAt);
+    const savedDraw = finalDraws.find((draw) => draw.id === candidateDraw.id) ?? candidateDraw;
+
+    return {
+      status: 200,
+      body: {
+        success: true,
+        duplicate: false,
+        draw: stripTicketImageForResponse(savedDraw),
+        totalDraws: finalDraws.length,
+      },
+    };
+  }
+
   if (method === 'POST' && path === '/api/syndicate') {
     if (!body.syndicate || typeof body.syndicate !== 'object') {
       return { status: 400, body: { error: 'Faltan los datos de la peña.' } };
     }
     const incoming = normalizeSyndicate(body.syndicate);
+    const deletedIds = new Set(
+      Array.isArray(body.deletedDrawIds)
+        ? body.deletedDrawIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
+        : [],
+    );
+    const replaceAll = payload.role === 'admin' && body.replaceAll === true;
+
     if (payload.role === 'socio') {
       if (body.scope !== 'draws' || !store.permissions.sociosCanAddBets) {
         return { status: 403, body: { error: 'Los socios sólo pueden registrar apuestas y boletos.' } };
       }
-      const incomingIds = new Set(incoming.draws.map((draw) => draw.id));
-      const removed = store.syndicate.draws.filter((draw) => !incomingIds.has(draw.id));
-      if (removed.some((draw) => draw.createdBy !== 'socio')) {
-        return { status: 403, body: { error: 'Un socio sólo puede eliminar las apuestas que ha registrado él.' } };
-      }
-      // Una copia local desactualizada nunca debe sobrescribir cuotas ni repartos.
-      // Tampoco puede cambiar la autoría ni la combinación oficial de un sorteo.
-      const draws = incoming.draws.map((draw) => {
-        const original = store.syndicate.draws.find((item) => item.id === draw.id);
-        if (!original) return { ...draw, createdBy: 'socio' as const };
-        return { ...draw, createdBy: original.createdBy, officialCombination: original.officialCombination };
-      });
-      store.syndicate = { ...store.syndicate, draws };
-    } else {
-      store.syndicate = incoming;
-    }
-
-    // Si se ha guardado algún sorteo ya celebrado sin combinación oficial, la consultamos al momento.
-    if (hasDueDrawsWithoutOfficial(store.syndicate)) {
-      try {
-        const refreshed = await refreshOfficialResults(store.syndicate);
-        store.lastResultsRefreshAt = Date.now();
-        if (refreshed.updated > 0) {
-          store.syndicate = refreshed.syndicate;
-          if (!hasDueDrawsWithoutOfficial(store.syndicate)) {
-            store.lastResultsRefresh = madridDateTime().dateKey;
-          }
+      for (const deletedId of deletedIds) {
+        const target = store.syndicate.draws.find((draw) => draw.id === deletedId);
+        if (target && target.createdBy !== 'socio') {
+          return { status: 403, body: { error: 'Un socio sólo puede eliminar las apuestas que ha registrado él.' } };
         }
-      } catch (error) {
-        console.error('No se pudieron comprobar resultados oficiales al guardar:', error);
       }
+      // Una copia local desactualizada nunca debe borrar boletos de otros dispositivos,
+      // ni fotos omitidas en caché, ni cuotas/repartos/autorías/combinaciones oficiales.
+      const draws = mergeDrawsById(store.syndicate.draws, incoming.draws, { role: 'socio', deletedIds });
+      store.syndicate = normalizeSyndicate({ ...store.syndicate, draws });
+    } else if (replaceAll) {
+      store.syndicate = incoming;
+    } else {
+      // Protege frente a pestañas desactualizadas o cachés sin imágenes base64.
+      const draws = mergeDrawsById(store.syndicate.draws, incoming.draws, { role: 'admin', deletedIds });
+      store.syndicate = normalizeSyndicate({ ...incoming, draws });
     }
 
+    // Persistir primero en almacenamiento antes de consultar resultados oficiales externos.
     await env.writeStore(store);
-    return { status: 200, body: { success: true, syndicate: store.syndicate } };
+    await refreshOfficialResultsAfterSave(env, store.syndicate, store.lastResultsRefreshAt);
+    const latestStore = await env.readStore();
+    return { status: 200, body: { success: true, syndicate: latestStore.syndicate } };
   }
 
   if (method === 'POST' && path === '/api/permissions') {

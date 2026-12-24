@@ -100,7 +100,7 @@ export default function App() {
   }, [showToast, updateAuth]);
 
   const getAuth = useCallback(() => authRef.current, []);
-  const { syndicate, permissions, isSyncing, hasSyncedFromServer, lastSyncTime, serverError, commit, updatePermissions, refresh } = useSyncedSyndicate({ getAuth, onAuthError });
+  const { syndicate, permissions, isSyncing, hasSyncedFromServer, lastSyncTime, serverError, addDraw, commit, updatePermissions, refresh } = useSyncedSyndicate({ getAuth, onAuthError });
 
   const isAdmin = auth?.role === 'admin';
   const canAddBets = isAdmin || permissions.sociosCanAddBets;
@@ -424,7 +424,7 @@ export default function App() {
   // ---------- Acciones ----------
   const handleResetToRealData = async () => {
     if (!isAdmin || !confirm('¿Restablecer todos los datos a la configuración inicial de la peña?')) return;
-    const ok = await commit(() => createInitialSyndicateData());
+    const ok = await commit(() => createInitialSyndicateData(), 'all', { replaceAll: true });
     if (ok) showToast('success', 'Datos restablecidos con éxito.', 'Datos Restaurados');
     else showToast('error', 'No se pudieron restablecer los datos en el servidor.');
   };
@@ -809,21 +809,25 @@ export default function App() {
         status: 'pendiente',
       };
 
-      let savedIndex = baseRecord.index;
-      const ok = await commit((prev) => {
-        savedIndex = nextDrawIndex(prev.draws);
-        return { ...prev, draws: [...prev.draws, { ...baseRecord, index: savedIndex }] };
-      }, 'draws');
-      if (!ok) {
-        showToast('error', 'No se pudo guardar el boleto en el servidor.');
+      const result = await addDraw(baseRecord);
+      if (!result.ok || !result.draw) {
+        showToast('error', result.error || 'No se pudo guardar el boleto en el servidor.', 'Error al Guardar');
         return;
       }
       setShowNewDrawModal(false);
       setActiveTab('resumen');
       window.scrollTo({ top: 0, behavior: 'smooth' });
+      if (result.duplicate) {
+        showToast(
+          'info',
+          `Este mismo boleto ya está guardado en el sorteo #${result.draw.index} (${result.draw.displayDate}).`,
+          'Boleto ya registrado',
+        );
+        return;
+      }
       showToast(
         'success',
-        `Boleto #${savedIndex} guardado con ${parsedLines.length} apuestas (${money(betCost)}).`,
+        `Boleto #${result.draw.index} guardado con ${parsedLines.length} apuestas (${money(betCost)}).`,
         'Boleto Registrado',
       );
     } finally {
@@ -842,6 +846,7 @@ export default function App() {
     const ok = await commit(
       (prev) => ({ ...prev, draws: prev.draws.filter((item) => item.id !== draw.id) }),
       'draws',
+      { deletedDrawIds: [draw.id] },
     );
     showToast(
       ok ? 'info' : 'error',
@@ -1582,7 +1587,7 @@ export default function App() {
     try {
       const parsed = normalizeSyndicate(JSON.parse(await file.text()));
       if (!confirm(`Se sustituirán los datos actuales por ${parsed.draws.length} sorteos y ${parsed.members.length} socios. ¿Continuar?`)) return;
-      const ok = await commit(() => parsed);
+      const ok = await commit(() => parsed, 'all', { replaceAll: true });
       showToast(ok ? 'success' : 'error', ok ? 'Datos importados y sincronizados.' : 'No se pudieron importar los datos.');
     } catch {
       showToast('error', 'El archivo no contiene un estado válido de la peña.');
