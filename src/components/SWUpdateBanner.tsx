@@ -25,7 +25,7 @@ export function SWUpdateBanner({ updateAvailable, refreshing, onApply, onDismiss
         <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={onDismiss}
-            className="p-1.5 text-amber-300 hover:text-white hover:bg-amber-500/20 rounded-lg transition-colors"
+            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 text-amber-300 hover:text-white hover:bg-amber-500/20 rounded-xl transition-colors"
             aria-label="Descartar actualización"
             disabled={refreshing}
           >

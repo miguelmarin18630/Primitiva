@@ -95,6 +95,13 @@ export default {
       geminiModel: env.GEMINI_MODEL,
     };
 
+    const apiJsonHeaders = {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'strict-origin-when-cross-origin',
+    };
+
     try {
       const result = await handleApiRequest(
         {
@@ -108,13 +115,13 @@ export default {
       );
       return new Response(JSON.stringify(result.body), {
         status: result.status,
-        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        headers: apiJsonHeaders,
       });
     } catch (error) {
       console.error('Worker API error:', error);
       return new Response(JSON.stringify({ error: 'Error interno del servidor.' }), {
         status: 500,
-        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+        headers: apiJsonHeaders,
       });
     }
   },

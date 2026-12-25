@@ -184,8 +184,8 @@ export function TicketsScreen({
                 </div>
                 {isAdmin && (
                   <div className="flex gap-1 shrink-0">
-                    <button onClick={() => onEditCombination(draw, 'bet', 1)} className="p-1.5 text-slate-400 hover:text-amber-400 hover:bg-slate-800 rounded transition-colors" title="Editar nuestras apuestas" aria-label="Editar apuestas"><Edit2 className="w-3.5 h-3.5" /></button>
-                    <button onClick={() => onEditCombination(draw, 'official')} className="p-1.5 text-slate-400 hover:text-sky-400 hover:bg-slate-800 rounded transition-colors" title="Editar combinación oficial" aria-label="Editar oficial"><Edit2 className="w-3.5 h-3.5" /></button>
+                    <button onClick={() => onEditCombination(draw, 'bet', 1)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 text-slate-400 hover:text-amber-400 hover:bg-slate-800 rounded-xl transition-colors" title="Editar nuestras apuestas" aria-label="Editar apuestas"><Edit2 className="w-4 h-4" /></button>
+                    <button onClick={() => onEditCombination(draw, 'official')} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 text-slate-400 hover:text-sky-400 hover:bg-slate-800 rounded-xl transition-colors" title="Editar combinación oficial" aria-label="Editar oficial"><Edit2 className="w-4 h-4" /></button>
                   </div>
                 )}
               </div>
@@ -235,7 +235,7 @@ export function TicketsScreen({
                   <span className="text-xs text-slate-500 italic">Sin foto de boleto</span>
                 )}
                 {canDeleteDraw(draw) && (
-                  <button onClick={() => onDeleteDraw(draw)} className="p-2 text-slate-400 hover:text-red-400 hover:bg-slate-800 rounded-xl transition-colors" title="Eliminar apuesta" aria-label="Eliminar"><Trash2 className="w-4 h-4" /></button>
+                  <button onClick={() => onDeleteDraw(draw)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 text-slate-400 hover:text-red-400 hover:bg-slate-800 rounded-xl transition-colors" title="Eliminar apuesta" aria-label="Eliminar"><Trash2 className="w-4 h-4" /></button>
                 )}
                 <button onClick={onShare} className="ml-auto px-2.5 py-1.5 text-xs font-medium text-emerald-300 bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-700/60 rounded-lg transition-colors flex items-center gap-1.5">
                   <Share2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />

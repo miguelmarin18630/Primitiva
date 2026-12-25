@@ -11,7 +11,7 @@ Aplicación para el control integral de la peña de Lotería Primitiva **TeMe vs
 - Conciliación contable: aportaciones − apuestas + premios − repartos = caja disponible.
 - Arrastre mensual de caja, con columna de aportaciones y previsión de sorteos futuros.
 - Reparto equitativo de premios o de caja; cada reparto se contabiliza para que los fondos no se repartan dos veces.
-- Asistente Gemini con el contexto financiero de la peña.
+- Estadísticas oficiales de La Primitiva, generadores matemáticos de apuestas y consultas fijas compartidas.
 - Exportación/importación de copias de seguridad en JSON.
 
 > Datos reales importados: 10 socios, 46 boletos por 230 €, 47 € en premios de sorteo, 3 € de aportación extra y 112 € en caja. El histórico de socios suma 292 € y José Ramón figura con sus 22 € reales y al corriente.
@@ -35,7 +35,7 @@ npm start        # sirve dist/ con la API (NODE_ENV=production)
 npm run lint     # comprobación de tipos (app + Worker)
 ```
 
-Variables de entorno locales (ver `.env.example`): `PORT`, `GEMINI_API_KEY` y, opcionalmente, `GEMINI_MODEL` (por defecto `gemini-3.8-flash`).
+Variables de entorno locales (ver `.env.example`): `PORT`, `GEMINI_API_KEY` y, opcionalmente, `GEMINI_MODEL` (por defecto `gemini-4-hydrogen`).
 
 ## Despliegue en Cloudflare (sin dejar el ordenador encendido)
 
@@ -61,7 +61,7 @@ git add . && git commit -m "..." && git push
 
 La automatización activa es **GitHub Actions** (`.github/workflows/deploy.yml`): cada `push` a `main` instala dependencias, comprueba tipos y despliega con el action oficial de Cloudflare. También se puede lanzar a mano con *Run workflow* en la pestaña *Actions*.
 
-Las PWA que estén abiertas comprueban `/version.json` cada minuto (y al volver a la pestaña). Si detectan un build distinto al cargado, se recargan solas para pasar a la última versión. Además, el service worker se actualiza en segundo plano y elimina las cachés antiguas.
+Las PWA que estén abiertas comprueban `/version.json` cada minuto (y al volver a la pestaña). Si detectan un build distinto al cargado, se recargan solas para pasar a la última versión. Además, `vite build` versiona automáticamente el `sw.js` generado para limpiar las cachés antiguas en segundo plano.
 
 Secretos necesarios en GitHub → repo → **Settings → Secrets and variables → Actions**:
 
@@ -88,14 +88,15 @@ Los socios sólo tienen que recargar la página. Tu ordenador no participa en el
 ## Estructura
 
 ```
-server.ts                       API local (Express) + persistencia atómica en JSON
+server.ts                       API local (Express) + persistencia atómica en JSON y cabeceras de seguridad
 worker/index.ts                 Worker de Cloudflare + Durable Object (SQLite)
 wrangler.jsonc                  assets, binding del Durable Object y migración
-src/lib/serverApi.ts            API compartida: tokens, permisos, validación y Gemini
+src/lib/serverApi.ts            API compartida: tokens, permisos, validación, rate-limit y lectura IA (/api/draws y /api/syndicate)
 src/App.tsx                     composición de pantallas y flujos de usuario
-src/components/                 componentes reutilizables (modales, tarjetas, sorteos, toasts)
-src/hooks/useSyncedSyndicate.ts estado central, cola de escrituras y sincronización
+src/components/                 pantallas y componentes (HomeScreen, TicketsScreen, FeesScreen, MoreScreen, DrawCard, etc.)
+src/hooks/                      useSyncedSyndicate (cola de escrituras) y useServiceWorkerUpdate
 src/lib/finance.ts              cálculos y validaciones puras
+src/lib/results.ts              recuperación automática de resultados oficiales (SELAE / loterias.com / laprimitiva.info)
 src/lib/api.ts                  cliente HTTP y gestión de sesión
 src/data/initialSyndicateData.ts datos iniciales y tipos
 tsconfig.worker.json            comprobación de tipos del Worker
@@ -106,4 +107,4 @@ tsconfig.worker.json            comprobación de tipos del Worker
 - **«No se pudo leer el boleto con IA: La clave de Gemini no está configurada»**: falta el secreto. En local, copia `.env.example` a `.env` y rellena `GEMINI_API_KEY`; en Cloudflare, `npx wrangler secret put GEMINI_API_KEY` (o *Settings → Variables and Secrets*). No hace falta volver a subir la foto: se guarda igualmente y las apuestas se pueden escribir a mano.
 - **La foto se guarda pero no se rellenan las apuestas**: la app siempre conserva la imagen; basta con corregir los números en las casillas del modal.
 - **La IA pide volver a identificarse**: la lectura exige sesión válida. La app la crea sola antes de llamar a la API; si falla, cierra y vuelve a abrir la pestaña para renovar el token.
-- **Cambio de modelo**: define `GEMINI_MODEL` (por defecto `gemini-3.8-flash`). Si el nombre no existe en la API, el servidor prueba automáticamente con `gemini-2.5-flash` y `gemini-2.0-flash`.
+- **Cambio de modelo**: define `GEMINI_MODEL` (por defecto `gemini-4-hydrogen`). Si el modelo no está disponible en la API, el servidor prueba automáticamente con `gemini-3.1-flash-lite` y `gemini-3.8-flash`.

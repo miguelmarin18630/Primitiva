@@ -305,6 +305,29 @@ function registerFailedPin(ip: string): void {
   else attempt.count += 1;
 }
 
+const API_RATE_WINDOW_MS = 60_000;
+const API_RATE_MAX_REQUESTS = 120;
+const apiRateHits = new Map<string, { count: number; resetAt: number }>();
+
+function checkApiRateLimit(ip: string): boolean {
+  const now = Date.now();
+  if (apiRateHits.size > 500) {
+    for (const [key, entry] of apiRateHits.entries()) {
+      if (entry.resetAt <= now) apiRateHits.delete(key);
+    }
+  }
+  const current = apiRateHits.get(ip);
+  if (!current || current.resetAt <= now) {
+    apiRateHits.set(ip, { count: 1, resetAt: now + API_RATE_WINDOW_MS });
+    return true;
+  }
+  if (current.count >= API_RATE_MAX_REQUESTS) {
+    return false;
+  }
+  current.count += 1;
+  return true;
+}
+
 function asObject(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
@@ -598,6 +621,9 @@ Reglas importantes:
 - Si no logras leer con certeza una línea, no la inventes. Devuelve solo las líneas leídas con claridad.`;
 
 export async function handleApiRequest(req: ApiRequest, env: ApiEnvironment): Promise<ApiResponse> {
+  if (req.clientIp && !checkApiRateLimit(req.clientIp)) {
+    return { status: 429, body: { error: 'Demasiadas peticiones seguidas. Espera un minuto.' } };
+  }
   const method = req.method.toUpperCase();
   const qIndex = req.path.indexOf('?');
   const path = qIndex >= 0 ? req.path.slice(0, qIndex) : req.path;

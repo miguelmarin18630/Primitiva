@@ -35,8 +35,8 @@ export default defineConfig(({ mode }) => {
         }
       },
     },
-    // Publica la versión del build para que la app abierta detecte despliegues
-    // nuevos y se recargue sola, incluso si la PWA sigue abierta en segundo plano.
+    // Publica la versión del build y versiona automáticamente dist/sw.js para que
+    // la app abierta detecte despliegues nuevos y limpie cachés antiguas sin edición manual.
     {
       name: 'emit-version-json',
       apply: 'build',
@@ -49,6 +49,18 @@ export default defineConfig(({ mode }) => {
           JSON.stringify({ build: buildTime }),
           'utf-8',
         );
+        const distSw = path.resolve(distDir, 'sw.js');
+        if (fs.existsSync(distSw)) {
+          const swContent = fs.readFileSync(distSw, 'utf-8');
+          const safeTag = buildTime.replace(/[^0-9A-Za-z]/g, '');
+          const updatedSw = swContent.replace(
+            /const CACHE_NAME = '[^']+';/,
+            `const CACHE_NAME = 'primitiva-temes-${safeTag}';`,
+          );
+          if (updatedSw !== swContent) {
+            fs.writeFileSync(distSw, updatedSw, 'utf-8');
+          }
+        }
       },
     },
     // Vite 8 sigue inyectando new WebSocket(...:24678) en @vite/client incluso con hmr: false.

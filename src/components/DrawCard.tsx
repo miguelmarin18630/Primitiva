@@ -81,19 +81,19 @@ export function DrawCard({
             <div className="flex gap-1 shrink-0">
               <button
                 onClick={() => onEditCombination('bet', 1)}
-                className="p-1 text-slate-400 hover:text-amber-400 hover:bg-slate-800 rounded transition-colors"
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 text-slate-400 hover:text-amber-400 hover:bg-slate-800 rounded-xl transition-colors"
                 title="Editar nuestras apuestas"
                 aria-label="Editar nuestras apuestas"
               >
-                <Edit2 className="w-3.5 h-3.5" />
+                <Edit2 className="w-4 h-4" />
               </button>
               <button
                 onClick={() => onEditCombination('official')}
-                className="p-1 text-slate-400 hover:text-sky-400 hover:bg-slate-800 rounded transition-colors"
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 text-slate-400 hover:text-sky-400 hover:bg-slate-800 rounded-xl transition-colors"
                 title="Editar la combinación oficial"
                 aria-label="Editar la combinación oficial"
               >
-                <Edit2 className="w-3.5 h-3.5" />
+                <Edit2 className="w-4 h-4" />
               </button>
             </div>
           )}
@@ -130,7 +130,7 @@ export function DrawCard({
         {canDelete && (
           <button
             onClick={onDelete}
-            className="p-2 text-slate-400 hover:text-red-400 hover:bg-slate-800 rounded-xl transition-colors"
+            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 text-slate-400 hover:text-red-400 hover:bg-slate-800 rounded-xl transition-colors"
             title="Eliminar apuesta añadida por error"
             aria-label="Eliminar apuesta"
           >

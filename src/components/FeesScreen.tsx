@@ -351,7 +351,7 @@ export function FeesScreen({
                   <div className="flex items-center gap-2 shrink-0">
                     <span className="font-bold text-amber-300 font-mono tabular-nums">+{money(extra.amount)}</span>
                     {isAdmin && (
-                      <button onClick={() => onDeleteExtra(extra)} className="p-2 text-slate-400 hover:text-red-400 hover:bg-slate-800 rounded-xl transition-colors" title="Eliminar" aria-label="Eliminar"><Trash2 className="w-4 h-4" /></button>
+                      <button onClick={() => onDeleteExtra(extra)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 text-slate-400 hover:text-red-400 hover:bg-slate-800 rounded-xl transition-colors" title="Eliminar" aria-label="Eliminar"><Trash2 className="w-4 h-4" /></button>
                     )}
                   </div>
                 </div>

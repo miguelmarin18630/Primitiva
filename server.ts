@@ -56,6 +56,21 @@ function saveStore(): void {
 
 async function startServer(): Promise<void> {
   const app = express();
+  const isProduction = process.env.NODE_ENV === 'production' || process.env.npm_lifecycle_event === 'start';
+
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
+    if (isProduction) {
+      res.setHeader(
+        'Content-Security-Policy',
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; font-src 'self' data:; object-src 'none'; base-uri 'self'",
+      );
+    }
+    next();
+  });
+
   app.use(express.json({ limit: '25mb' })); // Boleto en base64
 
   const PORT = Number(process.env.PORT) || 3000;
@@ -95,7 +110,6 @@ async function startServer(): Promise<void> {
     res.status(400).json({ error: 'Cuerpo de petición no válido.' });
   });
 
-  const isProduction = process.env.NODE_ENV === 'production' || process.env.npm_lifecycle_event === 'start';
   if (!isProduction) {
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false, ws: false },

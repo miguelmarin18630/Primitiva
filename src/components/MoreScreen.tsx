@@ -355,7 +355,7 @@ export function MoreScreen({
                     </div>
                     <div className="flex items-center gap-2 shrink-0">
                       <button onClick={() => onRunFixedQuery(q)} className="px-2.5 py-1.5 text-xs font-medium text-emerald-300 bg-emerald-950/80 hover:bg-emerald-900 border border-emerald-700/60 rounded-lg transition-colors flex items-center gap-1.5"><Share2 className="w-3.5 h-3.5 text-emerald-400" /> Ejecutar</button>
-                      {isAdmin && <button onClick={() => onDeleteFixedQuery(q.id)} className="p-2 text-slate-400 hover:text-red-400 hover:bg-slate-800 rounded-xl transition-colors" title="Eliminar" aria-label="Eliminar"><span className="w-4 h-4">🗑</span></button>}
+                      {isAdmin && <button onClick={() => onDeleteFixedQuery(q.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-2 text-slate-400 hover:text-red-400 hover:bg-slate-800 rounded-xl transition-colors" title="Eliminar" aria-label="Eliminar"><span className="w-4 h-4">🗑</span></button>}
                     </div>
                   </div>
                 ))}
